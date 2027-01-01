@@ -37,6 +37,11 @@ priv fn sync(mut s: gallery.State, scene: ui.Scene<gallery.Msg>) -> Option<galle
             let .Some(signal) = s.list.drag.sync(scene, zones) else { return .None }
             .Some(.List { msg: .Drag { signal } })
         }
+        .Board => {
+            let zones = gallery.board.zones(s.board)
+            let .Some(signal) = s.board.drag.sync(scene, zones) else { return .None }
+            .Some(.Board { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync(scene, zones) else { return .None }

@@ -1,0 +1,23 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/data/people/index.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated to Blood, and people have a color in place of a picture.
+
+/// The people on the boards.
+namespace gallery.people
+
+const NAMES: [str; 33] = [
+    "Alexander", "Aliza", "Alvin", "Angie", "Arjun", "Blair", "Claudia", "Colin", "Ed", "Effie", "Eliot",
+    "Fabian", "Gael", "Gerard", "Hasan", "Helena", "Ivan", "Katina", "Lara", "Leo", "Lydia", "Maribel",
+    "Milo", "Myra", "Narul", "Norah", "Oliver", "Rahul", "Renato", "Steve", "Tanya", "Tori", "Vania",
+]
+
+const ROLES: [str; 11] = [
+    "Engineer", "Senior Engineer", "Principal Engineer", "Engineering Manager", "Designer", "Senior Designer",
+    "Lead Designer", "Design Manager", "Content Designer", "Product Manager", "Program Manager",
+]
+
+const COLORS: [u32; 6] = [0x0065FF, 0x00A3BF, 0x36B37E, 0xFF5630, 0xFF991F, 0x6554C0]
+
+pub fn name(id: u64) -> str { NAMES[id % NAMES.len()].clone() }
+pub fn role(id: u64) -> str { ROLES[id % ROLES.len()].clone() }
+pub fn color(id: u64) -> ui.Color { ui.Color.from_rgb(COLORS[id * 5 % COLORS.len()], 1.0) }

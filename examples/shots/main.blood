@@ -3,7 +3,8 @@ namespace shots
 
 /// `blood run shots.main -- FILE.png TITLE [X,Y ...]` draws the example with that title. The mouse
 /// button goes down at the first point and is held while the mouse goes to the others. A `-` instead
-/// of a point lets go, and the next point presses again. Returns `0` if the picture was saved.
+/// of a point lets go, and the next point presses again. `~40` scrolls down by 40 what is under the
+/// mouse. Returns `0` if the picture was saved.
 pub fn main() -> u8 {
     provide { ui.WindowHost, std.sys.Host } {
         let args = std.os.args()
@@ -14,6 +15,7 @@ pub fn main() -> u8 {
         let r = ui.app.Runner.open_headless<ui.app.Main, gallery.Msg>()
         defer r.close()
         let turns: u64 = 0
+        let settled: u64 = 0
         let at: u64 = 2
         let held = false
         let last: (i64, i64) = (0, 0)
@@ -28,6 +30,10 @@ pub fn main() -> u8 {
                 if args[at] == "-" {
                     let _ = ui.WindowHost.post_event(host, ui.engine.EV_UP.to_u64(), 0, last.0, last.1)
                     held = false
+                } else if args[at].starts_with("~") {
+                    let by: Option<i64> = try std.num.parse_i64(args[at][1..args[at].len()])
+                    let .Some(by) = by else { return 1 }
+                    let _ = ui.WindowHost.post_event(host, ui.engine.EV_SCROLL.to_u64(), 0, 0, -by * 16)
                 } else {
                     let spot: Option<(i64, i64)> = try point(args[at])
                     let .Some((x, y)) = spot else { return 1 }
@@ -39,7 +45,10 @@ pub fn main() -> u8 {
                 at += 1
                 continue
             }
-            if turns < at * 4 + 60 { continue }
+            // What moves takes real time, which a window without a screen only gets from events.
+            let _ = ui.WindowHost.post_event(host, ui.engine.EV_TICK.to_u64(), 0, 0, 0)
+            if settled == 0 { settled = std.sys.Clock.now() + 700_000_000 }
+            if std.sys.Clock.now() < settled { continue }
             let .Some(ix) = r.find_slot(ui.app.MAIN) else { return 1 }
             let .Some(slot) = r.take_slot(ix) else { return 1 }
             let saved = slot.sh.screenshot(args[0])

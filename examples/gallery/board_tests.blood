@@ -1,0 +1,90 @@
+namespace gallery.board_tests
+
+priv fn open() -> gallery.bench_tests.Bench { gallery.bench_tests.Bench.open(.Board) }
+
+priv fn cards(t: gallery.bench_tests.Bench, column: u64) -> Vec<u64> { t.app.s.board.columns[column].cards.clone() }
+
+priv fn at(t: gallery.bench_tests.Bench, column: u64, card: u64, y: f32) -> (f32, f32) { t.part(gallery.board.card_id(column, card), 0.4, y) }
+
+priv fn more(column: u64, card: u64) -> ui.Id { gallery.board.card_id(column, card).child("card").child("top").child("more") }
+
+test "a card moves within its column and into another, beside the card it is dropped on" {
+    let t = open()
+    t.drag([at(t, 0, 1, 0.5), at(t, 0, 3, 0.9)])
+    assert cards(t, 0) == [2, 3, 1, 4, 5, 6, 7, 8, 9, 10]
+    t.hold([at(t, 0, 2, 0.5), at(t, 1, 12, 0.1)])
+    assert gallery.board.marks(t.app.s.board).len() == 1
+    let (x, y) = at(t, 1, 12, 0.1)
+    t.send(.Up { x, y })
+    assert cards(t, 0) == [3, 1, 4, 5, 6, 7, 8, 9, 10] && cards(t, 1) == [11, 2, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+}
+
+test "a card that is dropped on a column's header goes last in its own, and first in another" {
+    let t = open()
+    let header = t.part(gallery.board.column_id(1), 0.4, 0.03)
+    t.drag([at(t, 0, 1, 0.5), header])
+    assert cards(t, 1)[0] == 1
+    // Over the header from outside the column, or the last card stays the target.
+    t.drag([at(t, 1, 11, 0.5), (400.0, 720.0), t.part(gallery.board.column_id(1), 0.4, 0.03)])
+    assert cards(t, 1).len() == 11
+}
+
+test "a column moves by its header, and cards don't take it" {
+    let t = open()
+    let header = t.part(gallery.board.column_id(0), 0.3, 0.03)
+    t.hold([header, t.part(gallery.board.column_id(0), 0.9, 0.5)])
+    assert gallery.board.marks(t.app.s.board).len() == 1
+    t.send(.Cancel)
+    t.hold([header, t.part(gallery.board.column_id(2), 0.9, 0.5)])
+    assert gallery.board.marks(t.app.s.board)[0].key == dnd.ui.key_of(gallery.board.column_id(2))
+    let (x, y) = t.part(gallery.board.column_id(2), 0.9, 0.5)
+    t.send(.Up { x, y })
+    assert [c.id for c in t.app.s.board.columns] == [1, 2, 0]
+}
+
+test "the menu of a card opens from its button without a drag, and moves it to another column" {
+    let t = open()
+    t.drag([t.middle(more(0, 2))])
+    let .Some(m) = t.app.s.board.menu else { assert false; return }
+    assert m.of == 2 && !t.app.s.board.drag.is_dragging()
+    // After the titles and the first four: Jira, then Trello.
+    t.drag([t.middle(gallery.menu_item_id(7))])
+    assert cards(t, 2)[0] == 2 && cards(t, 0).len() == 9
+    assert t.w.focused() == more(2, 2)
+    t.hold([t.middle(more(0, 3)), at(t, 0, 5, 0.5)])
+    assert !t.app.s.board.drag.is_dragging()
+}
+
+test "the keyboard moves cards and columns, and the focus follows" {
+    let t = open()
+    let alt = ui.Mods { opt: true }
+    t.drag([at(t, 1, 12, 0.5)])
+    for key in [ui.KeyIn.Down, ui.KeyIn.Right, ui.KeyIn.Up] { t.send(.Key { key, mods: alt }) }
+    assert cards(t, 1).len() == 9 && cards(t, 2)[1] == 12
+    t.drag([t.part(gallery.board.column_id(1), 0.3, 0.03)])
+    t.send(.Key { key: .Left, mods: alt })
+    assert t.app.s.board.columns[0].id == 1
+}
+
+priv fn back(t: gallery.bench_tests.Bench, column: u64) -> Option<ui.Color> {
+    let .Some(ix) = t.w.slab.v.decl.find(gallery.board.column_id(column).child("inside")) else { return .None }
+    t.w.slab.shown.style[ix.to_u64()].bg
+}
+
+test "a column has a scrollbar, and turns blue under a card" {
+    let t = open()
+    assert t.w.slab.v.decl.paints.len() == 3
+    let (own, other) = (back(t, 0), back(t, 1))
+    t.hold([at(t, 0, 2, 0.5), at(t, 1, 13, 0.8)])
+    assert back(t, 1) != other && back(t, 0) == own
+}
+
+test "a list that is scrolled moves its scrollbar" {
+    let t = open()
+    let (x, y) = at(t, 0, 3, 0.5)
+    t.send(.Move { x, y })
+    t.send(.Wheel { x, y, dx: 0.0, dy: 100.0 })
+    let s = t.app.s.board
+    let (offset, _) = gallery.board.scrolled(s, s.columns[0]) ?? (0.0, 0.0)
+    assert offset.abs() > 50.0
+}

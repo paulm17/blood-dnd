@@ -78,6 +78,7 @@ pub struct Controller<S, T> {
     priv last: dnd.Input = dnd.Input { x: 0.0, y: 0.0 }
     priv zones: Vec<dnd.Zone<T>> = []
     priv viewport: Option<dnd.Rect> = .None
+    priv moved: bool = false
     priv scroll: dnd.ScrollClock = dnd.ScrollClock.new()
     /// For the screen reader.
     priv unsaid: Option<str> = .None
@@ -106,6 +107,16 @@ pub fn Controller.preview_rect<S, T>(c: Controller<S, T>) -> Option<dnd.Rect> {
 pub fn Controller.has_target<S, T: std.Clone>(c: Controller<S, T>) -> bool {
     match c.location() { .Some(at) => !at.targets.is_empty(), .None => false }
 }
+
+/// Where a zone was when it was last measured, also if it is scrolled out of sight.
+pub fn Controller.rect_of<S, T>(c: Controller<S, T>, id: ui.Id) -> Option<dnd.Rect> {
+    for z in c.zones { if z.key == id.bits { return .Some(z.rect) } }
+    .None
+}
+
+/// Whether the last measuring found zones in other places than before. If the app draws something from
+/// `rect_of`, it has to draw again.
+pub fn Controller.has_moved<S, T>(c: Controller<S, T>) -> bool { c.moved }
 
 /// The key that `dnd` events use for a node.
 pub fn key_of(id: ui.Id) -> u64 { id.bits }
@@ -245,6 +256,7 @@ pub fn Controller.sync<Msg, S: std.Clone + std.Storable, T: std.Clone + std.Stor
     }
     let moved = !is_same_places(found, c.zones)
     c.zones = move found
+    c.moved = moved
     let size = scene.vp()
     c.viewport = .Some(dnd.Rect.new(0.0, 0.0, size.w, size.h))
     let .Some(press) = c.press.clone() else { return .None }
