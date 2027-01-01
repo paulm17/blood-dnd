@@ -1,0 +1,21 @@
+namespace gallery.resizing_tests
+
+test "the line changes the width, within limits, and Escape puts it back" {
+    let t = gallery.bench_tests.Bench.open(.Resizing)
+    let (x, y) = t.middle(gallery.resizing.LINE)
+    t.drag([(x, y), (x + 60.0, y + 90.0)])
+    assert t.app.s.resizing.width == 320.0
+    t.drag([(x + 60.0, y), (x + 400.0, y)])
+    assert t.app.s.resizing.width == 450.0
+    t.hold([(x + 190.0, y), (x - 300.0, y)])
+    assert t.app.s.resizing.width == 150.0
+    t.send(.Key { key: .Escape })
+    assert t.app.s.resizing.width == 450.0
+    t.drag([t.middle(gallery.resizing.LINE)])
+    t.send(.Key { key: .Left, mods: ui.Mods { opt: true } })
+    assert t.app.s.resizing.width == 440.0
+}
+
+test "the squares fill the room there is" {
+    assert gallery.resizing.per_row(40.0) == 1 && gallery.resizing.per_row(87.0) == 1 && gallery.resizing.per_row(88.0) == 2
+}

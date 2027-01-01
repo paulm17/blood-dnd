@@ -1,0 +1,108 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/drawing.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. Lines are kept as points and have no glow.
+
+/// Paper to draw on: a drag without anywhere to drop.
+namespace gallery.drawing
+
+@derive(Copy)
+pub struct Line { from: ui.canvas.Pt, to: ui.canvas.Pt, color: u64 }
+
+pub struct State {
+    pub drag: dnd.ui.Controller<(), ()> = dnd.ui.Controller.new<(), ()>()
+    pub lines: Vec<Line> = []
+    /// Index into `COLORS`.
+    pub color: u64 = 0
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<()> }
+    Color { index: u64 }
+    Reset
+}
+
+const COLORS: [u32; 8] = [0xF87168, 0xFEA362, 0xF5CD47, 0x4BCE97, 0x6CC3E0, 0x579DFF, 0x9F8FEF, 0xE774BB]
+const NAMES: [str; 8] = ["Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Magenta"]
+
+const WIDTH: f32 = 796.0
+const HEIGHT: f32 = 400.0
+/// Lines in one canvas, which can't have many more.
+const BATCH: u64 = 240
+
+const ROOT: ui.Id = gallery.EXAMPLE.child("drawing")
+const PAPER: ui.Id = ROOT.child("paper")
+
+/// The paper takes nothing. It is measured to know where the pointer is on it.
+pub fn zones(_s: State) -> Vec<dnd.ui.Zone<()>> { [dnd.ui.Zone { id: PAPER, data: () }] }
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Color(index) => s.color = index
+        .Reset => s.lines.clear()
+        .Drag(signal) => {
+            let .Some(paper) = s.drag.rect_of(PAPER) else { return }
+            let at = on_paper(signal.input, paper)
+            // A line to itself is a dot.
+            if signal.gesture == .Press { s.lines.push(Line { from: at, to: at, color: s.color }) }
+            let events = s.drag.handle(signal) { _zone, _at, _source => .None }
+            for e in events {
+                if e.kind != .Move || s.lines.is_empty() { continue }
+                let from = s.lines[s.lines.len() - 1].to
+                s.lines.push(Line { from, to: on_paper(e.current.input, paper), color: s.color })
+            }
+        }
+    }
+}
+
+priv fn on_paper(at: dnd.Input, paper: dnd.Rect) -> ui.canvas.Pt { ui.canvas.Pt { x: at.x - paper.x, y: at.y - paper.y } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let frame = v.style(ui.Style { bg: .Some(gallery.white()), radius: 4.0, clip_children: true, border: .Some(gallery.line()), border_w: 1.0 })
+    v.stack("drawing", ui.Box { w: .Fixed(WIDTH), h: .Fixed(HEIGHT), style: frame }) { mut v =>
+        let paper = v.open_stack("paper", ui.Box { h: .Fill })
+        for n in 0..(s.lines.len() + BATCH - 1) / BATCH {
+            v.stack_ix(n, ui.Box { h: .Fill }) { mut v =>
+                v.canvas_static("lines", ui.Size { w: WIDTH, h: HEIGHT }) { mut c =>
+                    for i in n * BATCH..std.num.min((n + 1) * BATCH, s.lines.len()) {
+                        let l = s.lines[i]
+                        // A line without a length isn't drawn.
+                        let to = if l.from == l.to { ui.canvas.Pt { x: l.to.x + 0.1, y: l.to.y } } else { l.to }
+                        c.line(l.from, to, ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(COLORS[l.color], 1.0), width: 12.0, caps: ui.CAP_ROUND })
+                    }
+                }
+            }
+        }
+        v.end(move paper)
+        dnd.ui.draggable(mut v, s.drag, ()) { signal => .Drag { signal } }
+        v.col("front", ui.Box { h: .Fill }) { mut v =>
+            v.spacer("space", .Fill, .Fill)
+            v.row("middle", ui.Box { h: .Hug, justify: .Center }) { mut v => tools(mut v, s) }
+            v.spacer("below", .Fill, .Fixed(24.0))
+        }
+    }
+}
+
+priv fn tools(mut v: ui.View<Msg>, s: State) {
+    let style = v.style(ui.Style { bg: .Some(gallery.white()), radius: 4.0, pad: ui.Insets.all(16.0), shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.2 })
+    v.row("tools", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center, style }) { mut v =>
+        for i in 0..COLORS.len() {
+            let paint = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(COLORS[i], 1.0)), radius: 16.0, border: .Some(gallery.line()), border_w: 2.0 })
+            let box = v.open_row_ix(i, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: paint })
+            if i == s.color { v.system_symbol("chosen", "checkmark", 16.0, 12.0, ui.FACE_MEDIUM, .Color { color: gallery.white() }) }
+            v.end(move box)
+            v.describe(ui.SELECTABLE | if i == s.color { ui.SELECTED } else { 0 }, NAMES[i])
+            v.on_click(.Color { index: i })
+        }
+        let line = v.style(ui.Style { bg: .Some(gallery.line()) })
+        v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fixed(32.0), style: line })
+        let red = v.style(ui.Style {
+            bg: .Some(gallery.danger()), hover_bg: .Some(ui.Color.from_rgb(0xAE2E24, 1.0)), color: .Some(gallery.white())
+            font: ui.Font.sized(14.0, ui.FACE_MEDIUM), radius: 4.0, pad: ui.Insets.xy(12.0, 7.0)
+        })
+        v.button_box("reset", "Reset", .Hug, .Fixed(32.0), red, .Reset)
+    }
+}
+
+/// There is no preview, as the line itself shows the drag.
+pub fn layer(_s: State, mut _v: ui.View<Msg>) {}

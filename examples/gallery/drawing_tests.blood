@@ -1,0 +1,27 @@
+namespace gallery.drawing_tests
+
+priv fn open() -> gallery.bench_tests.Bench { gallery.bench_tests.Bench.open(.Drawing) }
+
+test "a click leaves a dot, and a drag a line that follows the pointer" {
+    let t = open()
+    let (x, y) = t.part(gallery.drawing.PAPER, 0.2, 0.2)
+    t.drag([(x, y)])
+    assert t.app.s.drawing.lines.len() == 1 && t.app.s.drawing.lines[0].from == t.app.s.drawing.lines[0].to
+    t.drag([(x, y), (x + 60.0, y + 10.0), (x + 90.0, y + 80.0)])
+    let lines = t.app.s.drawing.lines.view_of()
+    let (first, last) = (lines[1].from, lines[lines.len() - 1].to)
+    // Places on the paper are rounded.
+    assert std.f32.abs(last.x - first.x - 90.0) < 0.01 && std.f32.abs(last.y - first.y - 80.0) < 0.01
+    for i in 2..lines.len() { assert lines[i].from == lines[i - 1].to }
+}
+
+test "the tools change the color and clear the paper, and don't draw" {
+    let t = open()
+    let tools = gallery.drawing.ROOT.child("front").child("middle").child("tools")
+    t.drag([t.middle(tools.index(5))])
+    assert t.app.s.drawing.color == 5 && t.app.s.drawing.lines.is_empty()
+    t.drag([t.part(gallery.drawing.PAPER, 0.2, 0.2)])
+    assert t.app.s.drawing.lines[0].color == 5
+    t.drag([t.middle(tools.child("reset"))])
+    assert t.app.s.drawing.lines.is_empty() && t.app.s.drawing.color == 5
+}

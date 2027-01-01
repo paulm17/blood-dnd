@@ -25,6 +25,8 @@ pub struct State {
     pub legacy: gallery.tree.State = gallery.tree.State { legacy: true }
     pub tree: gallery.tree.State = gallery.tree.State {}
     pub file: gallery.file.State = gallery.file.State {}
+    pub drawing: gallery.drawing.State = gallery.drawing.State {}
+    pub resizing: gallery.resizing.State = gallery.resizing.State {}
     pub grid: gallery.grid.State = gallery.grid.State {}
 }
 
@@ -40,6 +42,8 @@ pub enum Msg {
     Legacy { msg: gallery.tree.Msg }
     Tree { msg: gallery.tree.Msg }
     File { msg: gallery.file.Msg }
+    Drawing { msg: gallery.drawing.Msg }
+    Resizing { msg: gallery.resizing.Msg }
     Grid { msg: gallery.grid.Msg }
 }
 
@@ -80,6 +84,8 @@ pub fn pick(mut s: State, row: Row) {
         .Tree => s.tree = gallery.tree.State {}
         // It keeps its pictures, as the window does.
         .File => {}
+        .Drawing => s.drawing = gallery.drawing.State {}
+        .Resizing => s.resizing = gallery.resizing.State {}
         .Grid => s.grid = gallery.grid.State {}
         .Missing => {}
     }
@@ -100,6 +106,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Legacy(inner) => cmds.scope({ move m => Msg.Legacy { msg: move m } }) { mut c => gallery.tree.on(mut s.legacy, inner, mut c) }
         .Tree(inner) => cmds.scope({ move m => Msg.Tree { msg: move m } }) { mut c => gallery.tree.on(mut s.tree, inner, mut c) }
         .File(inner) => cmds.scope({ move m => Msg.File { msg: move m } }) { mut c => gallery.file.on(mut s.file, inner, mut c) }
+        .Drawing(inner) => cmds.scope({ move m => Msg.Drawing { msg: move m } }) { mut c => gallery.drawing.on(mut s.drawing, inner, mut c) }
+        .Resizing(inner) => cmds.scope({ move m => Msg.Resizing { msg: move m } }) { mut c => gallery.resizing.on(mut s.resizing, inner, mut c) }
         .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
     }
 }
@@ -137,6 +145,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             .Legacy => v.scope("layer", { move m: gallery.tree.Msg => Msg.Legacy { msg: move m } }) { mut v => gallery.tree.layer(s.legacy, mut v) }
             .Tree => v.scope("layer", { move m: gallery.tree.Msg => Msg.Tree { msg: move m } }) { mut v => gallery.tree.layer(s.tree, mut v) }
             .File => v.scope("layer", { move m: gallery.file.Msg => Msg.File { msg: move m } }) { mut v => gallery.file.layer(s.file, mut v) }
+            .Drawing => v.scope("layer", { move m: gallery.drawing.Msg => Msg.Drawing { msg: move m } }) { mut v => gallery.drawing.layer(s.drawing, mut v) }
+            .Resizing => v.scope("layer", { move m: gallery.resizing.Msg => Msg.Resizing { msg: move m } }) { mut v => gallery.resizing.layer(s.resizing, mut v) }
             .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
             .Missing => {}
         }
@@ -205,6 +215,8 @@ priv fn example(mut v: ui.View<Msg>, s: State) {
         .Legacy => v.scope("scope", { move m: gallery.tree.Msg => Msg.Legacy { msg: move m } }) { mut v => gallery.tree.draw(s.legacy, mut v) }
         .Tree => v.scope("scope", { move m: gallery.tree.Msg => Msg.Tree { msg: move m } }) { mut v => gallery.tree.draw(s.tree, mut v) }
         .File => v.scope("scope", { move m: gallery.file.Msg => Msg.File { msg: move m } }) { mut v => gallery.file.draw(s.file, mut v) }
+        .Drawing => v.scope("scope", { move m: gallery.drawing.Msg => Msg.Drawing { msg: move m } }) { mut v => gallery.drawing.draw(s.drawing, mut v) }
+        .Resizing => v.scope("scope", { move m: gallery.resizing.Msg => Msg.Resizing { msg: move m } }) { mut v => gallery.resizing.draw(s.resizing, mut v) }
         .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
         .Missing => {}
     }
@@ -251,6 +263,16 @@ pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg>
             .Some(.Tree { msg: .Drag { signal } })
         }
         .File => sync_file(mut s, mut r)
+        .Drawing => {
+            let zones = gallery.drawing.zones(s.drawing)
+            let .Some(signal) = s.drawing.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Drawing { msg: .Drag { signal } })
+        }
+        .Resizing => {
+            let zones = gallery.resizing.zones(s.resizing)
+            let .Some(signal) = s.resizing.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Resizing { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }

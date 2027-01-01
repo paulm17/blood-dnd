@@ -67,6 +67,16 @@ priv fn sync(mut s: gallery.State, scene: ui.Scene<gallery.Msg>) -> Option<galle
             let .Some(signal) = s.file.drag.sync(scene, zones) else { return .None }
             .Some(.File { msg: .Drag { signal } })
         }
+        .Drawing => {
+            let zones = gallery.drawing.zones(s.drawing)
+            let .Some(signal) = s.drawing.drag.sync(scene, zones) else { return .None }
+            .Some(.Drawing { msg: .Drag { signal } })
+        }
+        .Resizing => {
+            let zones = gallery.resizing.zones(s.resizing)
+            let .Some(signal) = s.resizing.drag.sync(scene, zones) else { return .None }
+            .Some(.Resizing { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync(scene, zones) else { return .None }

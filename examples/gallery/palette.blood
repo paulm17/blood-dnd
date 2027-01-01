@@ -10,6 +10,7 @@ pub fn line() -> ui.Color { ui.Color.from_rgb(0xDCDFE4, 1.0) }
 pub fn hover() -> ui.Color { ui.Color.from_rgb(0xEBECF0, 1.0) }
 pub fn brand() -> ui.Color { ui.Color.from_rgb(0x0C66E4, 1.0) }
 pub fn selected() -> ui.Color { ui.Color.from_rgb(0xE9F2FF, 1.0) }
+pub fn danger() -> ui.Color { ui.Color.from_rgb(0xC9372C, 1.0) }
 /// For a place where dropping does nothing.
 pub fn warning() -> ui.Color { ui.Color.from_rgb(0xE56910, 1.0) }
 

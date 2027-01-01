@@ -1,0 +1,125 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/resizing.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. The menu has system symbols in place of pictures, and Alt and
+// the left or right arrow moves the line too.
+
+/// A sidebar whose edge is dragged to change its width: a drag without anywhere to drop.
+namespace gallery.resizing
+
+pub struct State {
+    pub drag: dnd.ui.Controller<(), ()> = dnd.ui.Controller.new<(), ()>()
+    pub width: f32 = 260.0
+    /// The width when the line was picked up.
+    pub before: f32 = 260.0
+}
+
+@derive(Copy)
+pub enum Msg { Drag { signal: dnd.ui.Signal<()> } }
+
+const MIN: f32 = 150.0
+const MAX: f32 = 450.0
+const TOTAL: f32 = 796.0
+/// How wide the part is that the line can be dragged by.
+const GRIP: f32 = 32.0
+const TILE: f32 = 40.0
+const GAP: f32 = 8.0
+const TILES: u64 = 40
+
+const LINE: ui.Id = gallery.EXAMPLE.child("resizing").child("line")
+
+pub fn zones(_s: State) -> Vec<dnd.ui.Zone<()>> { [] }
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    let Msg.Drag { signal } = move msg
+    if signal.step() is .Some(towards) {
+        s.before = s.width
+        if towards == .Left { resize(mut s, -10.0) }
+        if towards == .Right { resize(mut s, 10.0) }
+        return
+    }
+    let events = s.drag.handle(signal) { _zone, _at, _source => .None }
+    for e in events {
+        if e.kind == .Start { s.before = s.width }
+        resize(mut s, if e.cancelled { 0.0 } else { e.current.input.x - e.initial.input.x })
+    }
+}
+
+priv fn resize(mut s: State, by: f32) { s.width = std.num.clamp(s.before + by, MIN, MAX) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let frame = v.style(ui.Style { bg: .Some(gallery.white()), radius: 4.0, clip_children: true, border: .Some(gallery.line()), border_w: 1.0 })
+    // Nothing else lights up during a drag.
+    let still = s.drag.is_dragging()
+    v.row("resizing", ui.Box { w: .Fixed(TOTAL), h: .Fixed(480.0), style: frame }) { mut v =>
+        let cut = v.style(ui.Style { clip_children: true })
+        v.col("menu", ui.Box { w: .Fixed(s.width), h: .Fill, style: cut }) { mut v => menu(mut v, still) }
+        let box = v.open_row("line", ui.Box { w: .Fixed(GRIP), h: .Fill })
+        let blue = v.style(ui.Style { bg: .Some(gallery.brand()) })
+        v.rect("edge", ui.Box { w: .Fixed(2.0), h: .Fill, style: blue })
+        v.end(move box)
+        v.describe(ui.SELECTABLE, "Resize the sidebar")
+        dnd.ui.draggable(mut v, s.drag, ()) { signal => .Drag { signal } }
+        tiles(mut v, TOTAL - s.width - GRIP, still)
+    }
+}
+
+/// As many squares in a row as there is room for.
+fn per_row(room: f32) -> u64 { std.num.max(((room + GAP) / (TILE + GAP)).to_u64(), 1) }
+
+priv fn tiles(mut v: ui.View<Msg>, room: f32, still: bool) {
+    let n = per_row(room - 2.0)
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(0.0, 16.0) })
+    let tile = v.style(ui.Style {
+        radius: 4.0, border: .Some(gallery.line()), border_w: 1.0
+        hover_bg: if still { .None } else { .Some(ui.Color.from_rgb(0x4BCE97, 1.0)) }
+        pressed_bg: if still { .None } else { .Some(ui.Color.from_rgb(0x579DFF, 1.0)) }
+    })
+    v.col("tiles", ui.Box { h: .Fill, gap: GAP, style: pad }) { mut v =>
+        for r in 0..(TILES + n - 1) / n {
+            v.row_ix(r, ui.Box { h: .Hug, gap: GAP }) { mut v =>
+                for i in r * n..std.num.min((r + 1) * n, TILES) { v.stack_ix(i, ui.Box { w: .Fixed(TILE), h: .Fixed(TILE), style: tile }) { _v => } }
+            }
+        }
+    }
+}
+
+priv fn menu(mut v: ui.View<Msg>, still: bool) {
+    section(mut v, "Starred", [
+        ("map", "Navigation System", "Next-gen software project"), ("chart.bar", "Analytics Platform", "Next-gen service desk"),
+    ], still)
+    section(mut v, "Recent", [
+        ("square.and.pencil", "Fabric Editor", "Next-gen software project"), ("cloud", "Content Services", "Classic business project"),
+        ("iphone", "Trinity Mobile", "Next-gen software project"), ("bubble.left", "Customer Feedback", "Classic service desk"),
+        ("paintpalette", "Design System", "Classic software project"),
+    ], still)
+    let line = v.style(ui.Style { bg: .Some(gallery.line()) })
+    v.rect("edge", ui.Box { h: .Fixed(1.0), style: line })
+    section(mut v, "", [("", "View all projects", ""), ("", "Create project", "")], still)
+}
+
+priv fn section(mut v: ui.View<Msg>, title: str, items: [(str, str, str)], still: bool) {
+    let small = v.style(ui.Style { color: .Some(gallery.faint_ink()), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    let text = gallery.ink_style(mut v)
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0) })
+    v.col(if title == "" { "more" } else { title }, ui.Box { h: .Hug, style: pad }) { mut v =>
+        if title != "" {
+            let head = v.style(ui.Style { pad: ui.Insets.xy(16.0, 6.0) })
+            v.row("title", ui.Box { h: .Hug, style: head }) { mut v => v.text("text", title, small) }
+        }
+        let style = v.style(ui.Style { pad: ui.Insets.xy(16.0, 5.0), clip_children: true, hover_bg: if still { .None } else { .Some(gallery.hover()) } })
+        for i in 0..items.len() {
+            let (symbol, name, about) = items[i]
+            v.row_ix(i, ui.Box { h: .Fixed(if about == "" { 32.0 } else { 44.0 }), gap: 12.0, align: .Center, style }) { mut v =>
+                if symbol != "" { v.system_symbol("symbol", symbol, 24.0, 15.0, ui.FACE_REGULAR, .Color { color: gallery.faint_ink() }) }
+                // Wider than it may be, so that the words are cut off and not broken.
+                v.col("words", ui.Box { w: .Fixed(240.0), h: .Hug }) { mut v =>
+                    v.text("name", name, text)
+                    if about != "" { v.text("about", about, small) }
+                }
+            }
+        }
+    }
+}
+
+/// There is no preview, as the line itself moves.
+pub fn layer(_s: State, mut _v: ui.View<Msg>) {}
