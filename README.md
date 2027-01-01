@@ -15,6 +15,8 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 - `examples/sortable`: a list whose rows are dragged into order
 - `examples/tree`: a tree whose items are dragged into each other
 
+[What's missing](docs/whats-missing.md) lists what Atlassian's library and examples have and this doesn't.
+
 ## Try it
 
 ```sh
