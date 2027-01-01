@@ -1,0 +1,81 @@
+/// Cards that are dragged between two columns.
+namespace board
+
+@derive(Copy, Eq)
+pub struct Card {
+    pub id: u64
+    /// Index of the column it is in.
+    pub column: u64
+}
+
+/// Cards are dragged by id, and the data of a drop zone is its column's index.
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, u64> = dnd.ui.Controller.new<u64, u64>()
+    /// In the order they are shown in their columns.
+    pub cards: Vec<Card> = [Card { id: 1, column: 0 }, Card { id: 2, column: 0 }, Card { id: 3, column: 0 }, Card { id: 4, column: 1 }]
+}
+
+@derive(Copy)
+pub enum Msg { Drag { signal: dnd.ui.Signal<u64> } }
+
+const COLUMNS: [str; 2] = ["To do", "Done"]
+
+priv const ROOT: ui.Id = ui.Id.root().child("board")
+
+/// Where cards can be dropped.
+pub fn zones() -> Vec<dnd.ui.Zone<u64>> { [dnd.ui.Zone { id: ROOT.index(i), data: i } for i in 0..COLUMNS.len()] }
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    let Msg.Drag { signal } = move msg
+    // A card can't be dropped on the column it is already in.
+    let cards = s.cards.clone()
+    let events = s.drag.handle(signal) { zone, _at, card =>
+        if column_of(cards, card) == .Some(zone.data) { .None } else { .Some(dnd.Offer { data: zone.data }) }
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        if e.current.innermost() is .Some(target) { move_card(mut s, e.source, target.data) }
+    }
+}
+
+priv fn column_of(cards: [Card], id: u64) -> Option<u64> {
+    for c in cards { if c.id == id { return .Some(c.column) } }
+    .None
+}
+
+/// Puts the card at the end of the column.
+priv fn move_card(mut s: State, id: u64, column: u64) {
+    s.cards.retain { c => c.id != id }
+    s.cards.push(Card { id, column })
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.light()
+    let page = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets { left: 24.0, top: 48.0, right: 24.0, bottom: 24.0 } })
+    let over: Option<u64> = match s.drag.location() {
+        .Some(at) => match at.innermost() { .Some(target) => .Some(target.data), .None => .None }
+        .None => .None
+    }
+    v.row("board", ui.Box { h: .Fill, gap: 16.0, style: page }) { mut v =>
+        for i in 0..COLUMNS.len() { column(mut v, s, t, i, over == .Some(i)) }
+    }
+}
+
+priv fn column(mut v: ui.View<Msg>, s: State, t: ui.Theme, index: u64, over: bool) {
+    let frame = v.style(ui.Style {
+        bg: .Some(t.surface), border: .Some(if over { t.accent } else { t.border }), border_w: 2.0, radius: 10.0, pad: ui.Insets.all(12.0)
+    })
+    let text = v.style(ui.Style { color: .Some(t.text) })
+    v.col_ix(index, ui.Box { h: .Fill, gap: 8.0, style: frame }) { mut v =>
+        v.text("title", COLUMNS[index], text)
+        for c in s.cards {
+            if c.column != index { continue }
+            let held = s.drag.source() == .Some(c.id)
+            let look = v.style(ui.Style {
+                bg: .Some(t.bg), border: .Some(t.border), border_w: 1.0, radius: 6.0, pad: ui.Insets.all(10.0), opacity: if held { 0.4 } else { 1.0 }
+            })
+            v.col_ix(c.id, ui.Box { style: look }) { mut v => v.text("name", "Card ${c.id}", text) }
+            dnd.ui.draggable(mut v, s.drag, c.id) { signal => .Drag { signal } }
+        }
+    }
+}

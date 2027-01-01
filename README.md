@@ -8,6 +8,30 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 - `pkg/dnd`: the logic, with no UI dependency
 - `pkg/dnd_ui` (`dnd.ui`): connects it to Blood's `ui` package
 
+- `examples/board`: cards that are dragged between two columns
+
+## Try it
+
+```sh
+blood run board.main
+```
+
+## Use it
+
+1. Keep a `dnd.ui.Controller<S, T>` in the app's state. `S` is your data about what is dragged, and `T` your data
+   about a place to drop it.
+2. Call `dnd.ui.draggable` right after closing a node, and wrap the signals it sends in your message.
+3. Pass each signal to `Controller.handle` and act on the events it returns. Its callback says whether a zone accepts.
+4. Run your own window loop, and call `Controller.sync_window` after each `Runner.next`. If it returns a signal, send
+   it to the app like any other. `ui.app.run` can't be used, as it gives no chance to measure the zones.
+
+`examples/board` shows all four. Things to know:
+
+- A zone comes after the one it is inside in the list of zones.
+- A dragged node has to stay in the view. If it goes away, the drag is cancelled.
+- `sync_window` uses `Runner.take_slot`, which Blood calls internal, so a Blood update could break it.
+- Call `Controller.handle` from a plain function. Blood 0.0.25 refuses its callback inside an `impl ui.App`.
+
 ## Develop
 
 ```sh
