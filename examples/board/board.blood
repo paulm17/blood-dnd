@@ -54,8 +54,14 @@ pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> {
     out
 }
 
-pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let Msg.Drag { signal } = move msg
+    if signal.step() is .Some(towards) {
+        step_card(mut s, signal.source, towards)
+        // The card is another node once it is in another column, so the focus has to follow it.
+        if column_of(s, signal.source) is .Some(column) { cmds.focus(list_id(column).index(signal.source)) }
+        return
+    }
     let events = s.drag.handle(signal) { zone, at, card =>
         // A card keeps its place when it is dropped on itself, so that has no edge.
         let edge: Option<dnd.Edge> = if zone.data.card.is_none() || zone.data.card == .Some(card) { .None } else { dnd.closest_edge(zone.rect, at, [.Top, .Bottom]) }
@@ -63,7 +69,49 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     }
     for e in events {
         if e.kind != .Drop { continue }
-        if e.current.innermost() is .Some(target) { move_card(mut s, e.source, target.data) }
+        if e.current.innermost() is .Some(target) {
+            move_card(mut s, e.source, target.data)
+            say_place(mut s, e.source)
+        }
+    }
+}
+
+priv fn column_of(s: State, id: u64) -> Option<u64> {
+    for c in s.cards { if c.id == id { return .Some(c.column) } }
+    .None
+}
+
+priv fn ids_in(s: State, column: u64) -> Vec<u64> { [c.id for c in s.cards if c.column == column] }
+
+/// Moves a card by one place, or to the same height in the next column.
+priv fn step_card(mut s: State, id: u64, towards: dnd.Edge) {
+    let .Some(column) = column_of(s, id) else { return }
+    let ids = ids_in(s, column)
+    let at: u64 = 0
+    while at < ids.len() && ids[at] != id { at += 1 }
+    let last = COLUMNS.len() - 1
+    let to: Option<Place> = match towards {
+        .Top if at > 0 => .Some(Place { column, card: .Some(ids[at - 1]), edge: .Some(.Top) })
+        .Bottom if at + 1 < ids.len() => .Some(Place { column, card: .Some(ids[at + 1]), edge: .Some(.Bottom) })
+        .Left if column > 0 => .Some(beside(s, column - 1, at))
+        .Right if column < last => .Some(beside(s, column + 1, at))
+        _ => .None
+    }
+    if to is .Some(place) { move_card(mut s, id, place) }
+    say_place(mut s, id)
+}
+
+/// Before the card at index `at` of a column, or the column's end if it is shorter.
+priv fn beside(s: State, column: u64, at: u64) -> Place {
+    Place { column, card: ids_in(s, column).get_cloned(at), edge: .Some(.Top) }
+}
+
+/// Tells the screen reader where a card is.
+priv fn say_place(mut s: State, id: u64) {
+    let .Some(column) = column_of(s, id) else { return }
+    let ids = ids_in(s, column)
+    for i in 0..ids.len() {
+        if ids[i] == id { s.drag.announce("Card $id, ${COLUMNS[column]}, ${i + 1} of ${ids.len()}") }
     }
 }
 
@@ -114,6 +162,7 @@ priv fn column(mut v: ui.View<Msg>, s: State, t: ui.Theme, index: u64) {
                 let box = v.open_col_ix(c.id, ui.Box {})
                 card(mut v, "card", t, c.id, if held { 0.4 } else { 1.0 })
                 v.end(move box)
+                v.describe(ui.SELECTABLE, "Card ${c.id}. Alt and an arrow key moves it.")
                 dnd.ui.draggable(mut v, s.drag, c.id) { signal => .Drag { signal } }
             }
         }

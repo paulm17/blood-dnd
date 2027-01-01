@@ -14,6 +14,8 @@ pub enum Gesture {
     Move
     Release
     Cancel
+    /// Alt and an arrow key were pressed on the node, to move it without a mouse. See `Signal.step`.
+    Step { towards: dnd.Edge }
 }
 
 /// What a draggable node tells the app. Pass it to `Controller.handle`.
@@ -27,6 +29,12 @@ pub struct Signal<S> {
     pub input: dnd.Input
     /// Where the node is.
     pub rect: dnd.Rect = dnd.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+/// Which way to move the node, if it is being moved with the keyboard. What that means is up to the
+/// app, as `Controller.handle` does nothing with it.
+pub fn Signal.step<S>(s: Signal<S>) -> Option<dnd.Edge> {
+    match s.gesture { .Step(towards) => .Some(towards), _ => .None }
 }
 
 /// A node that things can be dropped on.
@@ -58,6 +66,8 @@ pub struct Controller<S, T> {
     priv zones: Vec<dnd.Zone<T>> = []
     priv viewport: Option<dnd.Rect> = .None
     priv scroll: dnd.ScrollClock = dnd.ScrollClock.new()
+    /// For the screen reader.
+    priv unsaid: Option<str> = .None
 }
 
 pub fn Controller.new<S, T>() -> Controller<S, T> { Controller { drag: dnd.Drag.new<S, T>() } }
@@ -82,10 +92,13 @@ pub fn key_of(id: ui.Id) -> u64 { id.bits }
 
 /// Lets the node that was just closed be dragged. `send` wraps its signals in the app's message.
 ///
+/// It can also be reached with Tab, and then sends a step for Alt and an arrow key.
+///
 /// Keep the node in the view while it is dragged: if it goes away, the drag is cancelled.
 pub fn draggable<Msg, S: std.Clone, T>(mut v: ui.View<Msg>, c: Controller<S, T>, source: S, send: (Signal<S>) -> Msg) {
     let id = v.last_id()
     let held = match c.press { .Some(p) => p.id == id, .None => false }
+    let busy = c.press.is_some()
     v.on_input { move ev =>
         let gesture: Option<Gesture> = match ev.kind {
             .Down { button: .Left, .. } => .Some(.Press)
@@ -93,6 +106,7 @@ pub fn draggable<Msg, S: std.Clone, T>(mut v: ui.View<Msg>, c: Controller<S, T>,
             .Up { button: .Left } if held => .Some(.Release)
             .Cancel if held => .Some(.Cancel)
             .Key { key: .Escape, .. } if held => .Some(.Cancel)
+            .Key { key, .. } if !busy && ev.mods == ui.Mods { opt: true } => step_of(key)
             _ => .None
         }
         let .Some(gesture) = gesture else { return .Pass }
@@ -101,6 +115,23 @@ pub fn draggable<Msg, S: std.Clone, T>(mut v: ui.View<Msg>, c: Controller<S, T>,
         .Send(send(Signal { gesture, id, source: source.clone(), input, rect: dnd.ui.to_rect(ev.rect) }))
     }
 }
+
+priv fn step_of(key: ui.KeyIn) -> Option<Gesture> {
+    match key {
+        .Up => .Some(.Step(.Top))
+        .Down => .Some(.Step(.Bottom))
+        .Left => .Some(.Step(.Left))
+        .Right => .Some(.Step(.Right))
+        _ => .None
+    }
+}
+
+/// Has the screen reader say something, such as where an item was moved to. `sync_window` passes it
+/// on. Only the last one is said if there are several in a turn.
+pub fn Controller.announce<S, T>(mut c: Controller<S, T>, text: str) { c.unsaid = .Some(text.clone()) }
+
+/// What is waiting to be said. For window loops that don't use `sync_window`.
+pub fn Controller.take_announcement<S, T>(mut c: Controller<S, T>) -> Option<str> { std.mem.replace(mut c.unsaid, .None) }
 
 /// Follows a signal and returns what happened, in order. `offer` is asked about each zone under the
 /// pointer, and answers `.None` to refuse.
@@ -113,6 +144,7 @@ pub fn Controller.handle<S: std.Clone + std.Storable, T: std.Clone + std.Storabl
         c.last = signal.input
         return out
     }
+    if signal.step().is_some() { return [] }
     let .Some(press) = c.press.clone() else { return [] }
     if press.id != signal.id { return [] }
     match signal.gesture {
@@ -200,15 +232,17 @@ pub fn Controller.auto_scroll<Msg, S, T>(mut c: Controller<S, T>, mut scene: ui.
     false
 }
 
-/// `sync` and `auto_scroll` for a window of `ui.app.Runner`. Call it after each `Runner.next`.
+/// `sync` and `auto_scroll` for a window of `ui.app.Runner`, which also says what was announced. Call it
+/// after each `Runner.next`.
 pub fn Controller.sync_window<WinId: std.Copy + std.Eq, Msg, S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
     mut c: Controller<S, T>, mut r: ui.app.Runner<WinId, Msg>, window: WinId, zones: [Zone<T>],
-) -> Option<Signal<S>> {
+) -> Option<Signal<S>> needs { ui.WindowHost } {
     // `take_slot` is the only way to the scene, as `Runner` doesn't lend it.
     let .Some(ix) = r.find_slot(window) else { return .None }
     let .Some(slot) = r.take_slot(ix) else { return .None }
     let signal = c.sync(slot.session.scene, zones)
     let again = c.auto_scroll(mut slot.session.scene, r.now_ns())
+    if c.take_announcement() is .Some(text) { let _ = slot.sh.a11y_announce(text, true) }
     r.restore_slot(ix, move slot)
     if again { r.wake_now() }
     signal

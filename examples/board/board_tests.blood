@@ -94,3 +94,22 @@ test "nothing changes when a card is dropped on itself, or outside the columns" 
     drag(mut w, mut a, middle(w, 0, 2), (240.0, 10.0))
     assert ids(a, 0) == [1, 2, 3] && ids(a, 1) == [4]
 }
+
+test "the keyboard moves a card within its column and to the other one, and says where it is" {
+    let a = App {}
+    let w = ui.Scene.open<board.Msg>(256, 480.0, 360.0)
+    turn(mut w, mut a)
+    w.input(mut a, .Key { key: .Tab, mods: ui.Mods {} })
+    turn(mut w, mut a)
+    let steps: [(ui.KeyIn, str); 6] = [
+        (.Up, "Card 1, To do, 1 of 3"), (.Down, "Card 1, To do, 2 of 3"), (.Right, "Card 1, Done, 2 of 2"),
+        (.Up, "Card 1, Done, 1 of 2"), (.Right, "Card 1, Done, 1 of 2"), (.Left, "Card 1, To do, 1 of 3"),
+    ]
+    for i in 0..6 {
+        let (key, want) = steps[i]
+        w.input(mut a, .Key { key, mods: ui.Mods { opt: true } })
+        turn(mut w, mut a)
+        assert a.s.drag.take_announcement() == .Some(want.clone())
+    }
+    assert ids(a, 0) == [1, 2, 3] && ids(a, 1) == [4]
+}

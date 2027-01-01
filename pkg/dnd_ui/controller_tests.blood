@@ -40,6 +40,9 @@ impl ui.App<Msg> for App {
 }
 
 priv fn follow(mut s: App, signal: dnd.ui.Signal<u64>) {
+    if signal.step() is .Some(edge) {
+        s.log.push(match edge { .Top => "up", .Right => "right", .Bottom => "down", .Left => "left" })
+    }
     let events = s.drag.handle(signal) { zone, _at, _source => .Some(dnd.Offer { data: zone.data.clone() }) }
     for e in events { s.log.push(line(e)) }
 }
@@ -164,4 +167,25 @@ test "a button on a card still works" {
     assert send(mut w, mut app, .Down { x: 25.0, y: 10.0 }) == ""
     assert send(mut w, mut app, .Up { x: 25.0, y: 10.0 }) == ""
     assert app.presses == 1 && !app.drag.is_dragging()
+}
+
+test "Alt and an arrow moves the focused card, but not during a drag or without Alt" {
+    let app = App {}
+    let w = open(mut app)
+    let alt = ui.Mods { opt: true }
+    // The button on the card comes after the card itself.
+    assert send(mut w, mut app, .Key { key: .Tab, mods: ui.Mods {} }) == ""
+    assert send(mut w, mut app, .Key { key: .Down, mods: alt }) == "down"
+    assert send(mut w, mut app, .Key { key: .Left, mods: alt }) == "left"
+    assert send(mut w, mut app, .Key { key: .Down, mods: ui.Mods {} }) == ""
+    press(mut w, mut app)
+    assert send(mut w, mut app, .Key { key: .Down, mods: alt }) == ""
+}
+
+test "an announcement is given out once, and the last one wins" {
+    let c = dnd.ui.Controller.new<u64, str>()
+    assert c.take_announcement().is_none()
+    c.announce("one")
+    c.announce("two")
+    assert c.take_announcement() == .Some("two") && c.take_announcement().is_none()
 }

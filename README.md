@@ -30,6 +30,8 @@ blood run board.main
 - A zone comes after the one it is inside in the list of zones.
 - A dragged node has to stay in the view. If it goes away, the drag is cancelled.
 - A zone with `clips` is a `scroll` node, and scrolls by itself when something is dragged near its top or bottom.
+- Alt and an arrow key on a focused draggable sends a signal whose `step()` is a direction. What it moves is up to you.
+- `Controller.announce` has the screen reader say something, such as where an item went.
 - To show the drag, call `dnd.ui.layer` last in a `stack` that fills the window.
 - `sync_window` uses `Runner.take_slot`, which Blood calls internal, and `Scene.eph`, which it doesn't document. A
   Blood update could break either.
