@@ -1,0 +1,60 @@
+// Derived from Pragmatic drag and drop, packages/core/src/make-adapter/make-drop-target.ts.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated to Blood. Zones are found by their rects instead of through the DOM, and each
+// is asked once for everything about it.
+
+/// Finds the drop targets under the pointer.
+namespace dnd
+
+/// The targets at `input`, innermost first.
+///
+/// `zones` are in the order they are drawn: where two overlap the later one is hit, so a zone comes
+/// after the one it is inside. From there the search goes up through the parents. `offer` is asked
+/// about each, and answers `.None` to refuse, which doesn't stop the zones around it from accepting.
+pub fn targets_at<S, T>(
+    zones: [Zone], source: S, input: Input, offer: (Zone, Input, S) -> Option<Offer<T>>,
+) -> Vec<Target<T>> {
+    let out: Vec<Target<T>> = []
+    let at = hit(zones, input)
+    // No path is longer than the list, so parents that form a loop can't trap the search.
+    for _ in 0..zones.len() {
+        let .Some(ix) = at else { break }
+        let zone = zones[ix]
+        if offer(zone, input, source) is .Some(o) {
+            out.push(Target { key: zone.key, data: o.data, effect: o.effect })
+        }
+        at = parent_of(zones, zone)
+    }
+    out
+}
+
+/// The topmost zone under the pointer.
+fn hit(zones: [Zone], input: Input) -> Option<u64> {
+    let ix = zones.len()
+    while ix > 0 {
+        ix -= 1
+        if zones[ix].rect.contains(input.x, input.y) && is_reachable(zones, zones[ix], input) { return .Some(ix) }
+    }
+    .None
+}
+
+/// Whether no zone around this one clips it away at the pointer.
+priv fn is_reachable(zones: [Zone], zone: Zone, input: Input) -> bool {
+    let at = parent_of(zones, zone)
+    for _ in 0..zones.len() {
+        let .Some(ix) = at else { return true }
+        if zones[ix].clips && !zones[ix].rect.contains(input.x, input.y) { return false }
+        at = parent_of(zones, zones[ix])
+    }
+    true
+}
+
+priv fn parent_of(zones: [Zone], zone: Zone) -> Option<u64> {
+    let .Some(key) = zone.parent else { return .None }
+    find(zones, key)
+}
+
+fn find(zones: [Zone], key: u64) -> Option<u64> {
+    for i in 0..zones.len() { if zones[i].key == key { return .Some(i) } }
+    .None
+}
