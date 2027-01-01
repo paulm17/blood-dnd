@@ -1,0 +1,129 @@
+// Derived from Pragmatic drag and drop, packages/core/src/ledger/lifecycle-manager.ts and
+// packages/core/src/ledger/dispatch-consumer-event.ts.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated to Blood. Events are returned instead of sent to callbacks, nothing waits for
+// an animation frame, and there is no event for making a browser's drag preview.
+
+/// Follows one drag from start to finish.
+///
+/// The app keeps one `Drag` and tells it what the pointer does. Each call returns what happened, in
+/// order: `.Start`, then any number of `.TargetChange` and `.Move`, then one `.Drop`.
+namespace dnd
+
+priv struct Active<S, T> {
+    source: S
+    initial: Location<T>
+    /// The targets as of the last event.
+    previous: Vec<Target<T>>
+    current: Location<T>
+}
+
+pub struct Drag<S, T> { priv active: Option<Active<S, T>> = .None }
+
+pub fn Drag.new<S, T>() -> Drag<S, T> { Drag {} }
+
+pub fn Drag.is_active<S, T>(d: Drag<S, T>) -> bool { d.active.is_some() }
+
+/// What is being dragged.
+pub fn Drag.source<S: std.Clone, T>(d: Drag<S, T>) -> Option<S> {
+    match d.active { .Some(a) => .Some(a.source.clone()), .None => .None }
+}
+
+/// Where the drag is now.
+pub fn Drag.location<S, T: std.Clone>(d: Drag<S, T>) -> Option<Location<T>> {
+    match d.active { .Some(a) => .Some(a.current.clone()), .None => .None }
+}
+
+/// Starts dragging `source`. Does nothing during another drag.
+pub fn Drag.start<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
+    mut d: Drag<S, T>, move source: S, input: Input, zones: [Zone], offer: (Zone, Input, S) -> Option<Offer<T>>,
+) -> Vec<Event<S, T>> {
+    if d.is_active() { return [] }
+    let initial = Location { input, targets: targets_at(zones, source, input, offer) }
+    let a = Active { source: move source, initial: initial.clone(), previous: [], current: move initial }
+    let out: Vec<Event<S, T>> = []
+    a.record(.Start, mut out)
+    d.active = .Some(move a)
+    out
+}
+
+/// The pointer moved, or something under it may have changed.
+pub fn Drag.move_to<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
+    mut d: Drag<S, T>, input: Input, zones: [Zone], offer: (Zone, Input, S) -> Option<Offer<T>>,
+) -> Vec<Event<S, T>> {
+    let .Some(a) = std.mem.replace(mut d.active, .None) else { return [] }
+    let out: Vec<Event<S, T>> = []
+    let targets = next_targets(zones, a.source, input, a.current.targets, offer)
+    a.update(Location { input, targets: move targets }, mut out)
+    a.record(.Move, mut out)
+    d.active = .Some(move a)
+    out
+}
+
+/// The pointer left the window. Nothing is a target any more, sticky or not, but the drag goes on.
+pub fn Drag.leave<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(mut d: Drag<S, T>) -> Vec<Event<S, T>> {
+    let .Some(a) = std.mem.replace(mut d.active, .None) else { return [] }
+    let out: Vec<Event<S, T>> = []
+    a.update(Location { input: a.current.input, targets: [] }, mut out)
+    d.active = .Some(move a)
+    out
+}
+
+/// The pointer was let go. The targets are the ones from the last move; without any, nothing was
+/// dropped on.
+pub fn Drag.drop<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(mut d: Drag<S, T>, input: Input) -> Vec<Event<S, T>> {
+    let .Some(a) = std.mem.replace(mut d.active, .None) else { return [] }
+    let out: Vec<Event<S, T>> = []
+    a.current.input = input
+    a.record(.Drop, mut out)
+    out
+}
+
+/// The drag was called off. The targets are left first, so the last event has none.
+pub fn Drag.cancel<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(mut d: Drag<S, T>) -> Vec<Event<S, T>> {
+    let out = d.leave()
+    let .Some(a) = std.mem.replace(mut d.active, .None) else { return out }
+    a.record(.Drop, mut out)
+    out[out.len() - 1].cancelled = true
+    out
+}
+
+/// Keeps the new location, and reports it if the targets are different zones.
+priv fn Active.update<S: std.Clone, T: std.Clone>(mut a: Active<S, T>, move next: Location<T>, mut out: Vec<Event<S, T>>) {
+    let changed = !is_same_zones(a.current.targets, next.targets)
+    a.current = move next
+    if changed { a.record(.TargetChange, mut out) }
+}
+
+priv fn Active.record<S: std.Clone, T: std.Clone>(mut a: Active<S, T>, kind: EventKind, mut out: Vec<Event<S, T>>) {
+    out.push(Event {
+        kind
+        source: a.source.clone()
+        initial: a.initial.clone()
+        previous: a.previous.clone()
+        current: a.current.clone()
+    })
+    a.previous = a.current.targets.clone()
+}
+
+/// Data, effects and stickiness don't count.
+priv fn is_same_zones<T>(a: [Target<T>], b: [Target<T>]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].key != b[i].key { return false } }
+    true
+}
+
+/// Whether the zone has just become a target.
+pub fn Event.is_entering<S, T>(e: Event<S, T>, key: u64) -> bool {
+    e.kind == .TargetChange && e.current.is_over(key) && !has_key(e.previous, key)
+}
+
+/// Whether the zone has just stopped being a target.
+pub fn Event.is_leaving<S, T>(e: Event<S, T>, key: u64) -> bool {
+    e.kind == .TargetChange && !e.current.is_over(key) && has_key(e.previous, key)
+}
+
+priv fn has_key<T>(targets: [Target<T>], key: u64) -> bool {
+    for t in targets { if t.key == key { return true } }
+    false
+}
