@@ -88,3 +88,31 @@ test "a list that is scrolled moves its scrollbar" {
     let (offset, _) = gallery.board.scrolled(s, s.columns[0]) ?? (0.0, 0.0)
     assert offset.abs() > 50.0
 }
+
+priv fn in_shadows(t: gallery.bench_tests.Bench, column: u64) -> Vec<u64> { t.app.s.shadows.columns[column].cards.clone() }
+
+test "a shadow opens where the card would go, the card leaves its place, and it lands there" {
+    let t = gallery.bench_tests.Bench.open(.Shadows)
+    let to = at(t, 1, 12, 0.8)
+    t.hold([at(t, 0, 2, 0.5), to])
+    assert gallery.board.shadow(t.app.s.shadows) == .Some(gallery.board.Shadow { column: 1, card: .Some(2) })
+    assert t.w.rect_of(gallery.board.list_id(1).index(10000)).is_some()
+    let .Some(left) = t.w.rect_of(gallery.board.card_id(0, 2)) else { assert false; return }
+    assert left.h == 0.0
+    // The pointer is over the shadow or its gap now, which keeps it there.
+    t.send(.Move { x: to.0, y: to.1 + 6.0 })
+    assert gallery.board.shadow(t.app.s.shadows) == .Some(gallery.board.Shadow { column: 1, card: .Some(2) })
+    t.send(.Up { x: to.0, y: to.1 + 6.0 })
+    assert in_shadows(t, 1)[2] == 2 && in_shadows(t, 0).len() == 9
+}
+
+test "with shadows a card goes last in a column without a card under it, and a column moves too" {
+    let t = gallery.bench_tests.Bench.open(.Shadows)
+    t.drag([at(t, 0, 1, 0.5), t.part(gallery.board.column_id(1), 0.4, 0.03)])
+    assert in_shadows(t, 1)[10] == 1
+    let to = t.part(gallery.board.column_id(2), 0.9, 0.5)
+    t.hold([t.part(gallery.board.column_id(0), 0.3, 0.03), to])
+    assert gallery.board.shadow(t.app.s.shadows) == .Some(gallery.board.Shadow { column: 3 })
+    t.send(.Up { x: to.0, y: to.1 })
+    assert [c.id for c in t.app.s.shadows.columns] == [1, 2, 0]
+}

@@ -3,6 +3,7 @@ namespace gallery
 
 @derive(Copy, Eq)
 pub enum Page {
+    Shadows
     Board
     List
     Grid
@@ -26,6 +27,7 @@ pub fn groups() -> Vec<Group> {
         Group { title: "Examples", entries: [
             Entry { page: .List, title: "List", about: "Drag an item by its handle, or click the handle for a menu. Alt and the up or down arrow moves the focused item." },
             Entry { page: .Board, title: "Board", about: "Drag cards within and between columns, or a column by its header. The ⋯ menus do the same. Alt and an arrow key moves the focused card or column." },
+            Entry { page: .Shadows, title: "Board with shadows", about: "A grey shadow opens where the card or column would go, as in Trello. Below the last card, a card goes last." },
             Entry { page: .Grid, title: "Grid", about: "Drop an item on another one to swap them. An item stays the target after you leave it." },
             Entry { page: .Missing, title: "Side navigation", about: "Atlassian's page only links to this one, and its source isn't public in their repository." },
         ] },

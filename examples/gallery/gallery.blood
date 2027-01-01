@@ -20,6 +20,7 @@ pub struct State {
     pub chosen: Row = Row { group: 0, entry: .Some(0) }
     pub list: gallery.list.State = gallery.list.State {}
     pub board: gallery.board.State = gallery.board.State {}
+    pub shadows: gallery.board.State = gallery.board.State { shadows: true }
     pub grid: gallery.grid.State = gallery.grid.State {}
 }
 
@@ -30,6 +31,7 @@ pub enum Msg {
     Arrow { row: Row, key: ui.KeyIn }
     List { msg: gallery.list.Msg }
     Board { msg: gallery.board.Msg }
+    Shadows { msg: gallery.board.Msg }
     Grid { msg: gallery.grid.Msg }
 }
 
@@ -64,6 +66,7 @@ pub fn pick(mut s: State, row: Row) {
     match s.page() {
         .List => s.list = gallery.list.State {}
         .Board => s.board = gallery.board.State {}
+        .Shadows => s.shadows = gallery.board.State { shadows: true }
         .Grid => s.grid = gallery.grid.State {}
         .Missing => {}
     }
@@ -79,6 +82,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .List(inner) => cmds.scope({ move m => Msg.List { msg: move m } }) { mut c => gallery.list.on(mut s.list, inner, mut c) }
         .Board(inner) => cmds.scope({ move m => Msg.Board { msg: move m } }) { mut c => gallery.board.on(mut s.board, inner, mut c) }
+        .Shadows(inner) => cmds.scope({ move m => Msg.Shadows { msg: move m } }) { mut c => gallery.board.on(mut s.shadows, inner, mut c) }
         .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
     }
 }
@@ -111,6 +115,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         match s.page() {
             .List => v.scope("layer", { move m: gallery.list.Msg => Msg.List { msg: move m } }) { mut v => gallery.list.layer(s.list, mut v) }
             .Board => v.scope("layer", { move m: gallery.board.Msg => Msg.Board { msg: move m } }) { mut v => gallery.board.layer(s.board, mut v) }
+            .Shadows => v.scope("layer", { move m: gallery.board.Msg => Msg.Shadows { msg: move m } }) { mut v => gallery.board.layer(s.shadows, mut v) }
             .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
             .Missing => {}
         }
@@ -174,6 +179,7 @@ priv fn example(mut v: ui.View<Msg>, s: State) {
     match s.page() {
         .List => v.scope("scope", { move m: gallery.list.Msg => Msg.List { msg: move m } }) { mut v => gallery.list.draw(s.list, mut v) }
         .Board => v.scope("scope", { move m: gallery.board.Msg => Msg.Board { msg: move m } }) { mut v => gallery.board.draw(s.board, mut v) }
+        .Shadows => v.scope("scope", { move m: gallery.board.Msg => Msg.Shadows { msg: move m } }) { mut v => gallery.board.draw(s.shadows, mut v) }
         .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
         .Missing => {}
     }
@@ -194,6 +200,13 @@ pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg>
             if s.board.drag.has_moved() { r.invalidate(ui.app.MAIN); r.wake_now() }
             let .Some(signal) = signal else { return .None }
             .Some(.Board { msg: .Drag { signal } })
+        }
+        .Shadows => {
+            let zones = gallery.board.zones(s.shadows)
+            let signal = s.shadows.drag.sync_window(mut r, ui.app.MAIN, zones)
+            if s.shadows.drag.has_moved() { r.invalidate(ui.app.MAIN); r.wake_now() }
+            let .Some(signal) = signal else { return .None }
+            .Some(.Shadows { msg: .Drag { signal } })
         }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
