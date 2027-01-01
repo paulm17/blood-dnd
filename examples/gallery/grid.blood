@@ -1,0 +1,83 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/grid.vr.ap.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood, with system symbols in place of the pictures. The target
+// grows but doesn't tilt, as `ui` can't turn nodes on the Mac.
+
+/// Items that swap places.
+namespace gallery.grid
+
+/// Items are dragged by symbol, and a zone's data is the symbol in it.
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, u64> = dnd.ui.Controller.new<u64, u64>()
+    /// Indices into `SYMBOLS`.
+    pub items: Vec<u64> = [0, 1, 2, 3, 4, 5]
+}
+
+@derive(Copy)
+pub enum Msg { Drag { signal: dnd.ui.Signal<u64> } }
+
+const SYMBOLS: [str; 6] = ["battery.100", "wrench.and.screwdriver", "pawprint.fill", "paintbrush.fill", "creditcard.fill", "snowflake"]
+const COLORS: [u32; 6] = [0x4BCE97, 0xF5CD47, 0x9F8FEF, 0xE774BB, 0x6CC3E0, 0x579DFF]
+
+pub const SIZE: f32 = 96.0
+const COLUMNS: u64 = 3
+const ROOT: ui.Id = gallery.EXAMPLE.child("grid")
+
+fn row_id(item: u64) -> ui.Id { ROOT.index(item) }
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<u64>> { [dnd.ui.Zone { id: row_id(i), data: i } for i in s.items] }
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    let Msg.Drag { signal } = move msg
+    let events = s.drag.handle(signal) { zone, _at, item =>
+        if zone.data == item { .None } else { .Some(dnd.Offer { data: zone.data, sticky: true }) }
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        if e.current.innermost() is .Some(target) { swap(mut s.items, e.source, target.data) }
+    }
+}
+
+priv fn swap(mut items: Vec<u64>, a: u64, b: u64) {
+    for i in 0..items.len() {
+        if items[i] == a { items[i] = b } else if items[i] == b { items[i] = a }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let over: Option<u64> = match s.drag.location() {
+        .Some(at) => match at.innermost() { .Some(t) => .Some(t.data), .None => .None }
+        .None => .None
+    }
+    let tracks = [ui.GridTrack.fixed(SIZE), ui.GridTrack.fixed(SIZE), ui.GridTrack.fixed(SIZE)]
+    v.grid("grid", ui.Box { w: .Fixed(SIZE * 3.0 + 16.0), gap: 8.0 }, tracks) { mut v =>
+        for i in s.items {
+            let box = v.open_col_ix(i, ui.Box { w: .Fixed(SIZE), h: .Fixed(SIZE) })
+            tile(mut v, i, s.drag.source() == .Some(i), over == .Some(i))
+            v.end(move box)
+            dnd.ui.draggable(mut v, s.drag, i) { signal => .Drag { signal } }
+        }
+    }
+}
+
+priv fn tile(mut v: ui.View<Msg>, item: u64, held: bool, over: bool) {
+    let back = ui.Color.from_rgb(COLORS[item], 1.0)
+    let style = v.style(ui.Style {
+        bg: .Some(if held { gallery.line() } else { back })
+        radius: 4.0
+        shadow_blur: if over { 12.0 } else { 3.0 }
+        shadow_dy: if over { 6.0 } else { 1.0 }
+        shadow_alpha: 0.25
+        scale: if over { 1.1 } else { 1.0 }
+        pad: ui.Insets.all(24.0)
+    })
+    v.col("tile", ui.Box { w: .Fixed(SIZE), h: .Fixed(SIZE), style }) { mut v =>
+        v.system_symbol("symbol", SYMBOLS[item], 48.0, 34.0, ui.FACE_MEDIUM, .Color { color: if held { gallery.faint_ink() } else { gallery.white() } })
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    dnd.ui.layer(mut v, s.drag, [], gallery.drop_look()) { mut v =>
+        if s.drag.source() is .Some(i) { tile(mut v, i, false, false) }
+    }
+}

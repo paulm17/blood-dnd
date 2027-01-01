@@ -10,12 +10,15 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 - `pkg/dnd_files` (`dnd.files`): drops files from Finder (macOS only)
 - `examples/files`: two places to drop files
 - `examples/board`: cards that are dragged between two columns, which scroll
+- `examples/gallery`: Atlassian's own examples, in one window with a tree to pick from (in progress)
+- `examples/shots`: saves pictures of the gallery
 - `examples/sortable`: a list whose rows are dragged into order
 - `examples/tree`: a tree whose items are dragged into each other
 
 ## Try it
 
 ```sh
+blood run gallery.main
 blood run board.main
 blood run sortable.main
 blood run tree.main

@@ -1,0 +1,35 @@
+/// The list of examples.
+namespace gallery
+
+@derive(Copy, Eq)
+pub enum Page {
+    Grid
+    /// Isn't in the gallery, for the reason in its `about`.
+    Missing
+}
+
+pub struct Entry {
+    pub page: Page
+    pub title: str
+    pub about: str
+}
+
+pub struct Group {
+    pub title: str
+    pub entries: Vec<Entry>
+}
+
+pub fn groups() -> Vec<Group> {
+    [
+        Group { title: "Examples", entries: [
+            Entry { page: .Grid, title: "Grid", about: "Drop an item on another one to swap them. An item stays the target after you leave it." },
+            Entry { page: .Missing, title: "Side navigation", about: "Atlassian's page only links to this one, and its source isn't public in their repository." },
+        ] },
+        Group { title: "Browser only", entries: [
+            Entry { page: .Missing, title: "Board in iframes", about: "Shows drags between web pages that are inside each other. A desktop window has no such thing." },
+            Entry { page: .Missing, title: "File drop without the library", about: "Shows the browser's own file drop events, without Pragmatic drag and drop." },
+            Entry { page: .Missing, title: "Deferred loading", about: "Shows how to load the library later, so that a web page starts faster. A desktop app is loaded at once." },
+            Entry { page: .Missing, title: "Text selection", about: "Logs what the browser does when selected text is dragged. It has nothing to do with the library." },
+        ] },
+    ]
+}

@@ -1,0 +1,18 @@
+/// Colors, as in Atlassian's light theme.
+namespace gallery
+
+pub fn white() -> ui.Color { ui.Color.from_rgb(0xFFFFFF, 1.0) }
+/// Behind cards and lists.
+pub fn sunken() -> ui.Color { ui.Color.from_rgb(0xF7F8F9, 1.0) }
+pub fn ink() -> ui.Color { ui.Color.from_rgb(0x172B4D, 1.0) }
+pub fn faint_ink() -> ui.Color { ui.Color.from_rgb(0x626F86, 1.0) }
+pub fn line() -> ui.Color { ui.Color.from_rgb(0xDCDFE4, 1.0) }
+pub fn hover() -> ui.Color { ui.Color.from_rgb(0xEBECF0, 1.0) }
+pub fn brand() -> ui.Color { ui.Color.from_rgb(0x0C66E4, 1.0) }
+pub fn selected() -> ui.Color { ui.Color.from_rgb(0xE9F2FF, 1.0) }
+pub fn danger() -> ui.Color { ui.Color.from_rgb(0xC9372C, 1.0) }
+
+pub fn drop_look() -> dnd.ui.Look { dnd.ui.Look { color: brand(), blocked: danger() } }
+
+/// Text in the usual size.
+pub fn ink_style<Msg>(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(14.0, ui.FACE_REGULAR) }) }

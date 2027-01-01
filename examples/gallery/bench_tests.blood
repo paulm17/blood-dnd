@@ -1,0 +1,86 @@
+/// Runs an example in a window that isn't shown, for tests.
+namespace gallery.bench_tests
+
+pub struct App { pub s: gallery.State = gallery.State {} }
+
+impl ui.App<gallery.Msg> for App {
+    fn draw(a: App, mut v: ui.View<gallery.Msg>) { gallery.draw(a.s, mut v) }
+    fn on(mut a: App, msg: gallery.Msg, mut c: ui.Cmds<gallery.Msg>) { gallery.on(mut a.s, msg, mut c) }
+}
+
+pub struct Bench {
+    pub app: App
+    pub w: ui.Scene<gallery.Msg>
+}
+
+pub fn Bench.open(page: gallery.Page) -> Bench {
+    let b = Bench { app: App {}, w: ui.Scene.open<gallery.Msg>(4096, gallery.WIDTH, gallery.HEIGHT) }
+    let row = row_of(b.app.s, page)
+    gallery.pick(mut b.app.s, row)
+    b.turn()
+    b
+}
+
+priv fn row_of(s: gallery.State, page: gallery.Page) -> gallery.Row {
+    for g in 0..s.groups.len() {
+        for e in 0..s.groups[g].entries.len() { if s.groups[g].entries[e].page == page { return gallery.Row { group: g, entry: .Some(e) } } }
+    }
+    gallery.Row { group: 0 }
+}
+
+/// As `gallery.sync`, for a scene without a window.
+priv fn sync(mut s: gallery.State, scene: ui.Scene<gallery.Msg>) -> Option<gallery.Msg> {
+    match s.page() {
+        .Grid => {
+            let zones = gallery.grid.zones(s.grid)
+            let .Some(signal) = s.grid.drag.sync(scene, zones) else { return .None }
+            .Some(.Grid { msg: .Drag { signal } })
+        }
+        .Missing => .None
+    }
+}
+
+pub fn Bench.turn(mut b: Bench) {
+    // The second time is for what the first one moved.
+    for _ in 0..2 {
+        b.w.invalidate()
+        for _ in 0..2 {
+            let shell = ui.FakeShell {}
+            let _ = b.w.step(b.app, mut shell, ui.OutlineText {})
+        }
+        if sync(mut b.app.s, b.w) is .Some(msg) {
+            let cmds = ui.Cmds.new<gallery.Msg>()
+            gallery.on(mut b.app.s, move msg, mut cmds)
+        }
+    }
+}
+
+pub fn Bench.send(mut b: Bench, what: ui.Input) {
+    b.w.input(mut b.app, what)
+    b.turn()
+}
+
+/// The middle of a node, or the window's corner if it isn't there.
+pub fn Bench.middle(b: Bench, id: ui.Id) -> (f32, f32) { b.part(id, 0.5, 0.5) }
+
+/// A point in a node, as parts of its width and height.
+pub fn Bench.part(b: Bench, id: ui.Id, x: f32, y: f32) -> (f32, f32) {
+    let .Some(r) = b.w.rect_of(id) else { return (0.0, 0.0) }
+    (r.x + r.w * x, r.y + r.h * y)
+}
+
+/// Presses at the first point and goes to the others.
+pub fn Bench.hold(mut b: Bench, points: [(f32, f32)]) {
+    for i in 0..points.len() {
+        let (x, y) = points[i]
+        b.send(.Move { x, y })
+        if i == 0 { b.send(.Down { x, y }) }
+    }
+}
+
+/// As `hold`, and lets go at the last point.
+pub fn Bench.drag(mut b: Bench, points: [(f32, f32)]) {
+    b.hold(points)
+    let (x, y) = points[points.len() - 1]
+    b.send(.Up { x, y })
+}

@@ -1,0 +1,11 @@
+namespace gallery.grid_tests
+
+test "dropping an item on another one swaps them, and on itself does nothing" {
+    let t = gallery.bench_tests.Bench.open(.Grid)
+    let at = [t.middle(gallery.grid.row_id(i)) for i in 0..6]
+    t.drag([at[0], at[4]])
+    assert t.app.s.grid.items == [4, 1, 2, 3, 0, 5]
+    t.drag([at[1], at[2], at[1]])
+    // The last other item stays the target over the item itself, as in Atlassian's.
+    assert t.app.s.grid.items == [4, 2, 1, 3, 0, 5]
+}

@@ -1,0 +1,180 @@
+/// A tree of examples on the left, and the one that is chosen on the right.
+namespace gallery
+
+/// The node that examples are drawn in.
+pub const EXAMPLE: ui.Id = ui.Id.root().child("window").child("body").child("panel").child("example").child("scope")
+
+priv const TREE: ui.Id = ui.Id.root().child("window").child("body").child("tree")
+
+/// A row of the tree: a group, or an entry in it.
+@derive(Copy, Eq)
+pub struct Row {
+    pub group: u64
+    pub entry: Option<u64> = .None
+}
+
+pub struct State {
+    pub groups: Vec<Group> = groups()
+    /// Of each group, whether it is open.
+    pub open: Vec<bool> = [true, true]
+    pub chosen: Row = Row { group: 0, entry: .Some(0) }
+    pub grid: gallery.grid.State = gallery.grid.State {}
+}
+
+@derive(Copy)
+pub enum Msg {
+    Pick { row: Row }
+    /// An arrow key was pressed on a row of the tree.
+    Arrow { row: Row, key: ui.KeyIn }
+    Grid { msg: gallery.grid.Msg }
+}
+
+pub fn State.page(s: State) -> Page {
+    let .Some(i) = s.chosen.entry else { return .Missing }
+    s.groups[s.chosen.group].entries[i].page
+}
+
+/// The rows that are shown, in order.
+pub fn State.rows(s: State) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for g in 0..s.groups.len() {
+        out.push(Row { group: g })
+        if !s.open[g] { continue }
+        for e in 0..s.groups[g].entries.len() { out.push(Row { group: g, entry: .Some(e) }) }
+    }
+    out
+}
+
+fn row_id(row: Row) -> ui.Id {
+    let group = TREE.index(row.group)
+    match row.entry { .Some(e) => group.index(e), .None => group.child("title") }
+}
+
+/// Shows an entry, as new, or opens or closes a group.
+pub fn pick(mut s: State, row: Row) {
+    if row.entry.is_none() {
+        s.open[row.group] = !s.open[row.group]
+        return
+    }
+    s.chosen = row
+    match s.page() {
+        .Grid => s.grid = gallery.grid.State {}
+        .Missing => {}
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Pick(row) => pick(mut s, row)
+        .Arrow { row, key } => {
+            let to = arrow(mut s, row, key)
+            cmds.focus(row_id(to))
+            if to != row && to.entry.is_some() { pick(mut s, to) }
+        }
+        .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
+    }
+}
+
+/// Up and down go to the next row, right opens a group, and left closes it or goes to it.
+priv fn arrow(mut s: State, row: Row, key: ui.KeyIn) -> Row {
+    if key == .Right { s.open[row.group] = true; return row }
+    if key == .Left {
+        if row.entry.is_none() { s.open[row.group] = false }
+        return Row { group: row.group }
+    }
+    let rows = s.rows()
+    for i in 0..rows.len() {
+        if rows[i] != row { continue }
+        if key == .Up && i > 0 { return rows[i - 1] }
+        if key == .Down && i + 1 < rows.len() { return rows[i + 1] }
+    }
+    row
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let page = v.style(ui.Style { bg: .Some(white()) })
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.row("body", ui.Box { h: .Fill, style: page }) { mut v =>
+            tree(mut v, s)
+            let edge = v.style(ui.Style { bg: .Some(line()) })
+            v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: edge })
+            panel(mut v, s)
+        }
+        match s.page() {
+            .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
+            .Missing => {}
+        }
+    }
+}
+
+priv fn tree(mut v: ui.View<Msg>, s: State) {
+    let side = v.style(ui.Style { bg: .Some(sunken()), pad: ui.Insets { left: 8.0, top: 44.0, right: 8.0, bottom: 12.0 } })
+    v.scroll("tree", ui.Box { w: .Fixed(240.0), h: .Fill, gap: 8.0, style: side }) { mut v =>
+        for g in 0..s.groups.len() {
+            v.col_ix(g, ui.Box { gap: 1.0 }) { mut v =>
+                tree_row(mut v, s, Row { group: g })
+                if s.open[g] {
+                    for e in 0..s.groups[g].entries.len() { tree_row(mut v, s, Row { group: g, entry: .Some(e) }) }
+                }
+            }
+        }
+    }
+}
+
+priv fn tree_row(mut v: ui.View<Msg>, s: State, row: Row) {
+    let chosen = row == s.chosen
+    let group = s.groups[row.group]
+    let is_missing = match row.entry { .Some(e) => group.entries[e].page == .Missing, .None => false }
+    let title = match row.entry { .Some(e) => group.entries[e].title, .None => group.title }
+    let color = if chosen { brand() } else if is_missing { faint_ink() } else { ink() }
+    let style = v.style(ui.Style {
+        bg: .Some(if chosen { selected() } else { ui.Color.clear() })
+        hover_bg: .Some(if chosen { selected() } else { hover() })
+        radius: 4.0
+        pad: ui.Insets { left: if row.entry.is_none() { 6.0 } else { 26.0 }, top: 5.0, right: 6.0, bottom: 5.0 }
+    })
+    let box = ui.Box { style, gap: 6.0, align: .Center }
+    let text = v.style(ui.Style { color: .Some(color), font: ui.Font.sized(13.0, if row.entry.is_none() { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
+    let g = match row.entry { .Some(e) => v.open_row_ix(e, box), .None => v.open_row("title", box) }
+    if row.entry.is_none() {
+        v.system_symbol("arrow", if s.open[row.group] { "chevron.down" } else { "chevron.right" }, 14.0, 10.0, ui.FACE_MEDIUM, .Color { color: faint_ink() })
+    }
+    v.text("text", title, text)
+    v.end(move g)
+    v.on_click(.Pick { row })
+    for key in [ui.KeyIn.Up, ui.KeyIn.Down, ui.KeyIn.Left, ui.KeyIn.Right] { v.on_key(key, ui.Mods {}, .Arrow { row, key }) }
+}
+
+priv fn panel(mut v: ui.View<Msg>, s: State) {
+    let style = v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 44.0, right: 32.0, bottom: 24.0 } })
+    let heading = v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(22.0, ui.FACE_MEDIUM) })
+    let about = v.style(ui.Style { color: .Some(faint_ink()), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    v.col("panel", ui.Box { h: .Fill, gap: 8.0, style }) { mut v =>
+        if s.chosen.entry is .Some(e) {
+            let entry = s.groups[s.chosen.group].entries[e]
+            v.text("title", entry.title, heading)
+            v.text_box("about", entry.about, .Fill, .Hug, about)
+            v.spacer("space", .Fill, .Fixed(12.0))
+        }
+        v.col("example", ui.Box { h: .Fill }) { mut v => example(mut v, s) }
+    }
+}
+
+priv fn example(mut v: ui.View<Msg>, s: State) {
+    match s.page() {
+        .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
+        .Missing => {}
+    }
+}
+
+/// Call after each turn of the window loop. A message that it returns has to be sent.
+pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg> needs { ui.WindowHost } {
+    match s.page() {
+        .Grid => {
+            let zones = gallery.grid.zones(s.grid)
+            let .Some(signal) = s.grid.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Grid { msg: .Drag { signal } })
+        }
+        .Missing => .None
+    }
+}

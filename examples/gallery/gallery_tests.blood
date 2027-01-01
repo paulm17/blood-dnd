@@ -1,0 +1,36 @@
+namespace gallery.gallery_tests
+
+priv fn press(mut t: gallery.bench_tests.Bench, key: ui.KeyIn) { t.send(.Key { key, mods: ui.Mods {} }) }
+
+test "a click on a row shows its example, and one on a group closes it" {
+    let t = gallery.bench_tests.Bench.open(.Grid)
+    let row = gallery.Row { group: 0, entry: .Some(1) }
+    let at = t.middle(gallery.row_id(row))
+    t.drag([at])
+    assert t.app.s.chosen == row
+    let before = t.app.s.rows().len()
+    gallery.pick(mut t.app.s, gallery.Row { group: 0 })
+    assert !t.app.s.open[0] && t.app.s.rows().len() == before - t.app.s.groups[0].entries.len()
+    t.turn()
+    assert t.w.rect_of(gallery.row_id(row)).is_none()
+}
+
+test "the arrow keys walk the tree" {
+    let t = gallery.bench_tests.Bench.open(.Grid)
+    // The first row is a group.
+    press(mut t, .Tab)
+    press(mut t, .Down)
+    assert t.app.s.chosen == gallery.Row { group: 0, entry: .Some(0) }
+    press(mut t, .Down)
+    assert t.app.s.chosen == gallery.Row { group: 0, entry: .Some(1) }
+    press(mut t, .Left)
+    assert t.app.s.open[0]
+    press(mut t, .Left)
+    assert !t.app.s.open[0]
+    press(mut t, .Right)
+    assert t.app.s.open[0]
+}
+
+test "every entry has a title and says what it is" {
+    for g in gallery.groups() { for e in g.entries { assert !e.title.is_empty() && !e.about.is_empty() } }
+}
