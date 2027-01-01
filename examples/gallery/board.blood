@@ -1,5 +1,6 @@
 // Derived from Pragmatic drag and drop, packages/documentation/examples/board.vr.ap.tsx and
-// packages/documentation/examples/pieces/board (board.tsx, card.tsx, column.tsx).
+// packages/documentation/examples/pieces/board (board.tsx, card.tsx, column.tsx), and from
+// board-with-multi-drag.tsx and board-with-overflow-scroll.tsx with their pieces.
 // Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
 // Modified: translated from React to Blood. People have initials in place of pictures. Alt and an arrow
 // key moves the focused card or column too.
@@ -35,11 +36,20 @@ pub struct State {
     pub lit: Option<Thing> = .None
     /// Shows where a drop goes with a shadow there, instead of a line.
     pub shadows: bool = false
+    /// Clicks select cards, and the selected ones are dragged together.
+    pub multi: bool = false
+    /// The last one is where a selection with Shift starts.
+    pub selected: Vec<u64> = []
+    /// How far above and below its list a card still scrolls it.
+    pub reach: f32 = 0.0
 }
 
 priv fn first_columns() -> Vec<Column> {
     [Column { id: c, cards: [c * 10 + i for i in 1..=10] } for c in 0..3]
 }
+
+/// Columns that are much higher than the board.
+pub fn long_columns() -> Vec<Column> { [Column { id: c, cards: [c * 100 + i for i in 1..=30] } for c in 0..3] }
 
 @derive(Copy)
 pub enum Msg {
@@ -70,7 +80,7 @@ pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> {
     for c in s.columns {
         let (column, list) = (column_id(c.id), list_id(c.id))
         out.push(dnd.ui.Zone { id: column, data: Place { column: c.id } })
-        out.push(dnd.ui.Zone { id: list, data: Place { column: c.id }, parent: .Some(column), clips: scrolls })
+        out.push(dnd.ui.Zone { id: list, data: Place { column: c.id }, parent: .Some(column), clips: scrolls, reach: if scrolls { s.reach } else { 0.0 } })
         for card in c.cards { out.push(dnd.ui.Zone { id: list.index(card), data: Place { column: c.id, card: .Some(card) }, parent: .Some(list) }) }
     }
     out
@@ -150,8 +160,13 @@ priv fn on_pick(mut s: State, of: u64, picked: u64, mut cmds: ui.Cmds<Msg>) {
 
 priv fn on_drag(mut s: State, signal: dnd.ui.Signal<Thing>, mut cmds: ui.Cmds<Msg>) {
     if signal.step() is .Some(towards) { on_step(mut s, signal.source, towards, mut cmds); return }
+    if s.multi && s.drag.is_click(signal) { if signal.source is .Card(id) { select(mut s, id, signal.input.mods) } }
     let events = s.drag.handle(signal) { zone, at, thing => offer(zone, at, thing) }
     for e in events {
+        if e.kind == .Start {
+            // A card that isn't selected is dragged alone.
+            if e.source is .Card(id) { if !s.selected.contains(id) { s.selected.clear() } }
+        }
         if e.kind != .Drop { continue }
         let .Some(target) = e.current.innermost() else { continue }
         let place = target.data
@@ -162,6 +177,7 @@ priv fn on_drag(mut s: State, signal: dnd.ui.Signal<Thing>, mut cmds: ui.Cmds<Ms
                 move_column(mut s, from, dnd.landing_index(from, column, place.edge), mut cmds)
             }
             .Card(id) => {
+                if s.selected.len() > 1 { move_selected(mut s, id, column, place, mut cmds); continue }
                 let to = card_index(s, id, column, place)
                 move_card(mut s, id, column, to, mut cmds)
             }
@@ -231,6 +247,54 @@ priv fn move_card(mut s: State, id: u64, column: u64, to: u64, mut cmds: ui.Cmds
     light(mut s, .Card { id }, mut cmds)
     let title = TITLES[s.columns[column].id]
     s.drag.announce("You've moved ${gallery.people.name(id)} from position ${from + 1} to position ${to + 1} of ${s.columns[column].cards.len()} in the $title column.")
+}
+
+/// A click selects one card, or nothing if it was the only one. With Command it adds or removes one,
+/// and with Shift it goes on from the last one, as in Finder.
+fn select(mut s: State, id: u64, mods: dnd.Mods) {
+    let was = s.selected.contains(id)
+    if mods.meta {
+        if was { s.selected.retain { c => c != id } } else { s.selected.push(id) }
+        return
+    }
+    if !mods.shift {
+        let only = was && s.selected.len() == 1
+        s.selected.clear()
+        if !only { s.selected.push(id) }
+        return
+    }
+    let .Some((column, at)) = find_card(s, id) else { return }
+    let start: Option<(u64, u64)> = if s.selected.is_empty() { .None } else { find_card(s, s.selected[s.selected.len() - 1]) }
+    let cards = s.columns[column].cards.clone()
+    let .Some((from_column, from)) = start else { s.selected = cards.slice(0, at + 1); return }
+    // In another column, the selection starts again from the top.
+    if from_column != column { s.selected = cards.slice(0, at + 1); return }
+    let (low, high) = if from < at { (from, at) } else { (at, from) }
+    for k in low..=high {
+        let card = if from < at { cards[k] } else { cards[high + low - k] }
+        if !s.selected.contains(card) { s.selected.push(card) }
+    }
+}
+
+/// Puts the selected cards where the line is, the dragged one first and the others in their order.
+priv fn move_selected(mut s: State, dragged: u64, column: u64, place: Place, mut cmds: ui.Cmds<Msg>) {
+    let order: Vec<u64> = [dragged]
+    for c in s.columns { for id in c.cards { if id != dragged && s.selected.contains(id) { order.push(id) } } }
+    // Without a card to go beside they go last. The selected ones don't count, as they leave.
+    let to: u64 = 0
+    for id in s.columns[column].cards {
+        if place.card == .Some(id) && place.edge != .Some(.Bottom) { break }
+        if !s.selected.contains(id) { to += 1 }
+        if place.card == .Some(id) { break }
+    }
+    for c in 0..s.columns.len() { let chosen = order.clone(); s.columns[c].cards.retain { id => !chosen.contains(id) } }
+    let cards = s.columns[column].cards.slice(0, to)
+    for id in order { cards.push(id) }
+    for i in to..s.columns[column].cards.len() { cards.push(s.columns[column].cards[i]) }
+    s.columns[column].cards = move cards
+    s.drag.announce("You've moved ${order.len()} cards to position ${to + 1} in the ${TITLES[s.columns[column].id]} column.")
+    s.selected = move order
+    light(mut s, .Card { id: dragged }, mut cmds)
 }
 
 priv fn light(mut s: State, thing: Thing, mut cmds: ui.Cmds<Msg>) {
@@ -359,11 +423,13 @@ priv fn column(mut v: ui.View<Msg>, s: State, c: Column, over: bool) {
 }
 
 priv fn one_card(mut v: ui.View<Msg>, s: State, id: u64) {
-    let held = s.drag.source() == .Some(Thing.Card { id })
+    let chosen = s.selected.contains(id)
+    let carried = match s.drag.source() { .Some(.Card(_)) => chosen, _ => false }
+    let held = carried || s.drag.source() == .Some(Thing.Card { id })
     let box = v.open_col_ix(id, ui.Box {})
-    card(mut v, id, if held { 0.4 } else { 1.0 }, s.lit == .Some(Thing.Card { id }))
+    card(mut v, id, if held { 0.4 } else { 1.0 }, s.lit == .Some(Thing.Card { id }), chosen)
     v.end(move box)
-    v.describe(ui.SELECTABLE, gallery.people.name(id))
+    v.describe(ui.SELECTABLE | if chosen { ui.SELECTED } else { 0 }, gallery.people.name(id))
     dnd.ui.draggable(mut v, s.drag, Thing.Card { id }) { signal => .Drag { signal } }
 }
 
@@ -376,8 +442,8 @@ priv fn header(mut v: ui.View<Msg>, id: u64) {
     }
 }
 
-priv fn card(mut v: ui.View<Msg>, id: u64, opacity: f32, lit: bool) {
-    let back = gallery.flash(mut v, gallery.white(), lit)
+priv fn card(mut v: ui.View<Msg>, id: u64, opacity: f32, lit: bool, chosen: bool) {
+    let back = gallery.flash(mut v, if chosen { gallery.selected() } else { gallery.white() }, lit)
     let name = gallery.people.name(id)
     let style = v.style(ui.Style { bg: .Some(back), radius: 6.0, pad: ui.Insets.all(8.0), opacity, shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25 })
     let big = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
@@ -413,12 +479,22 @@ priv fn bar(mut v: ui.View<Msg>, s: State, c: Column) {
 pub fn layer(s: State, mut v: ui.View<Msg>) {
     dnd.ui.layer(mut v, s.drag, marks(s), gallery.drop_look()) { mut v =>
         match s.drag.source() {
-            .Some(.Card(id)) => card(mut v, id, 0.9, false)
+            .Some(.Card(id)) => {
+                card(mut v, id, 0.9, false, !s.selected.is_empty())
+                if s.selected.len() > 1 { count(mut v, s.selected.len()) }
+            }
             .Some(.Column(id)) => preview(mut v, s, id)
             .None => {}
         }
     }
     if s.menu is .Some(m) { gallery.menu(mut v, m, menu_items(s, m.of)) { msg => .Menu { msg } } }
+}
+
+/// How many cards are dragged.
+priv fn count(mut v: ui.View<Msg>, n: u64) {
+    let style = v.style(ui.Style { bg: .Some(gallery.brand()), radius: 10.0, pad: ui.Insets.xy(7.0, 2.0) })
+    let text = v.style(ui.Style { color: .Some(gallery.white()), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    v.row("count", ui.Box { w: .Hug, h: .Hug, style }) { mut v => v.text("text", "$n", text) }
 }
 
 /// The whole column, scrolled as it is.
@@ -433,7 +509,7 @@ priv fn preview(mut v: ui.View<Msg>, s: State, id: u64) {
         let all = ui.ListAt { first: 0, end: cards.len(), anchor: 0, top: GAP - offset, sticky: .None, count: cards.len() }
         v.list("list", ui.Box { h: .Fill, style: pad }, all) { mut v =>
             for card_ix in 0..cards.len() {
-                v.col_ix(card_ix, ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: GAP } }) { mut v => card(mut v, cards[card_ix], 1.0, false) }
+                v.col_ix(card_ix, ui.Box { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: GAP } }) { mut v => card(mut v, cards[card_ix], 1.0, false, false) }
             }
         }
     }

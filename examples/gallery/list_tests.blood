@@ -59,3 +59,23 @@ test "the keyboard opens a menu, goes round it past what is off, and picks" {
     t.send(.Key { key: .Down, mods: ui.Mods { opt: true } })
     assert t.app.s.list.items == [1, 2, 0, 3, 4, 5, 6, 7]
 }
+
+test "the settings time the light of the item that moved" {
+    let t = gallery.bench_tests.Bench.open(.Flash)
+    let (durations, curves) = (gallery.EXAMPLE.child("settings").child("durations"), gallery.EXAMPLE.child("settings").child("curves"))
+    t.drag([t.middle(durations.child(gallery.list.DURATION_NAMES[2]))])
+    t.drag([t.middle(curves.child("Linear"))])
+    let timing = t.app.s.flash.timing
+    assert timing == .Some(gallery.list.Timing { duration: 2, curve: 3 })
+}
+
+test "the light fades along its curve" {
+    let s = gallery.list.State { timing: .Some(gallery.list.Timing { duration: 2, curve: 3 }), lit: .Some(4) }
+    assert gallery.list.tick(mut s, 1_000_000_000) && s.lit.is_none()
+    let .Some(start) = s.timing else { assert false; return }
+    assert gallery.list.light(start, 4) == 1.0 && gallery.list.light(start, 3) == 0.0
+    assert gallery.list.tick(mut s, 1_350_000_000)
+    let .Some(half) = s.timing else { assert false; return }
+    assert (gallery.list.light(half, 4) - 0.5).abs() < 0.01
+    assert gallery.list.tick(mut s, 1_700_000_000) && !gallery.list.tick(mut s, 1_800_000_000)
+}

@@ -1,0 +1,365 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples (drag-handle-button.tsx, guidelines.tsx,
+// list-comparison.tsx) and packages/documentation/examples/pieces (backlog, pinned-fields, rdr-pinned-fields,
+// rdr-subtasks, subtasks).
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood, as one list with several kinds of rows. People have initials in
+// place of pictures. The ⋯ menus of the backlog move its items. Of the comparison, only the kinds that use
+// this library are here, and a menu that waits for the focus also shows when the pointer is on its row.
+
+/// Small lists that are put in order, each with its own kind of rows.
+namespace gallery.rows
+
+@derive(Copy, Eq)
+pub enum Kind { Fruit, Backlog, Tasks, Fields }
+
+/// How a row can be moved, other than by dragging it.
+@derive(Copy, Eq)
+pub enum Grip {
+    /// Not at all.
+    Bare
+    /// By a handle that opens a menu. Only the handle drags the row.
+    Handle
+    /// As `Handle`, but all of the row can be dragged, and the handle waits for the pointer.
+    HoverHandle
+    /// By a ⋯ menu.
+    Menu
+    /// As `Menu`, but it waits for the pointer.
+    HoverMenu
+}
+
+pub struct List {
+    pub kind: Kind
+    pub grip: Grip
+    /// Indices into the texts of its kind.
+    pub items: Vec<u64>
+}
+
+/// An item of one of the lists.
+@derive(Copy, Eq)
+pub struct Item { pub list: u64, pub id: u64 }
+
+@derive(Copy, Eq)
+pub struct Place { pub item: Item, pub edge: Option<dnd.Edge> = .None }
+
+@derive(Copy, Eq)
+pub enum Page { Fruit, Backlog, Tasks, Fields, Compare }
+
+pub struct State {
+    pub drag: dnd.ui.Controller<Item, Place> = dnd.ui.Controller.new<Item, Place>()
+    pub page: Page
+    pub lists: Vec<List>
+    /// In the comparison, the index into `GRIPS`.
+    pub chosen: u64 = 0
+    pub menu: Option<gallery.Menu> = .None
+    pub lit: Option<Item> = .None
+    /// The checked items of the backlog.
+    pub checked: Vec<u64> = []
+}
+
+pub fn open(page: Page) -> State {
+    let lists: Vec<List> = match page {
+        .Fruit => [List { kind: .Fruit, grip: .Handle, items: [0, 1, 2] }]
+        .Backlog => [List { kind: .Backlog, grip: .HoverMenu, items: all_tasks() }]
+        .Tasks => [List { kind: .Tasks, grip: .HoverHandle, items: all_tasks() }]
+        .Fields => [List { kind: .Fields, grip: .HoverHandle, items: [0, 1, 2, 3] }]
+        .Compare => [List { kind: .Fields, grip: .Bare, items: [0, 1, 2, 3] }, List { kind: .Tasks, grip: .Bare, items: [0, 1, 2, 3, 4] }]
+    }
+    State { page, lists: move lists }
+}
+
+priv fn all_tasks() -> Vec<u64> { [0, 1, 2, 3, 4, 5, 6, 7] }
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<Item> }
+    Open { item: Item, button: ui.Id, at: dnd.Rect }
+    Menu { msg: gallery.MenuMsg }
+    Unlit
+    Check { id: u64 }
+    Compare { index: u64 }
+}
+
+const FRUIT: [str; 3] = ["Apple", "Banana", "Carrot"]
+const TASKS: [str; 8] = [
+    "Organize a team-building event", "Create and maintain office inventory", "Update company website content",
+    "Plan and execute marketing campaigns", "Coordinate employee training sessions", "Manage facility maintenance",
+    "Organize customer feedback surveys", "Coordinate travel arrangements",
+]
+const KEYS: [str; 8] = ["PROJ-149", "PROJ-192", "PROJ-131", "PROJ-142", "PROJ-175", "PROJ-139", "PROJ-156", "PROJ-160"]
+/// The last two are below "Details" and stay where they are.
+const FIELDS: [str; 6] = ["Priority", "Assignee", "Reporter", "Labels", "Story point estimate", "Due date"]
+
+const GRIPS: [Grip; 4] = [.Bare, .Menu, .HoverMenu, .Handle]
+const GRIP_NAMES: [str; 4] = ["Simplified", "Menu always visible", "Menu on hover", "Drag handle button"]
+const GRIP_ABOUT: [str; 4] = [
+    "Rows are dragged by any part. There is no other way to move them, so this leaves people out.",
+    "A visible menu has all the moves. Atlassian found that this works better for more people than moving with the arrow keys alone.",
+    "The menu only shows when it is wanted, which is calmer, but harder to find.",
+    "The handle shows that rows can be dragged, and opens the menu. Only the handle drags.",
+]
+
+const ROOT: ui.Id = gallery.EXAMPLE.child("rows")
+
+fn list_id(list: u64) -> ui.Id { ROOT.child("lists").index(list).child("frame").child("items") }
+fn row_id(item: Item) -> ui.Id { list_id(item.list).index(item.id) }
+
+fn name(s: State, item: Item) -> str {
+    match s.lists[item.list].kind { .Fruit => FRUIT[item.id].clone(), .Fields => FIELDS[item.id].clone(), _ => TASKS[item.id].clone() }
+}
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> {
+    let out: Vec<dnd.ui.Zone<Place>> = []
+    for list in 0..s.lists.len() {
+        for id in s.lists[list].items { let item = Item { list, id }; out.push(dnd.ui.Zone { id: row_id(item), data: Place { item } }) }
+    }
+    out
+}
+
+fn find(s: State, item: Item) -> Option<u64> {
+    for i in 0..s.lists[item.list].items.len() { if s.lists[item.list].items[i] == item.id { return .Some(i) } }
+    .None
+}
+
+/// A menu is for a list and an item in it.
+priv const LIST_FROM: u64 = 100
+
+priv fn menu_items(s: State, of: u64) -> Vec<gallery.MenuItem> {
+    let item = Item { list: of / LIST_FROM, id: of % LIST_FROM }
+    let at = find(s, item) ?? 0
+    [gallery.MenuItem { label: "Move up", disabled: at == 0 }, gallery.MenuItem { label: "Move down", disabled: at + 1 == s.lists[item.list].items.len() }]
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Drag(signal) => on_drag(mut s, signal, mut cmds)
+        .Open { item, button, at } => open_menu(mut s, item, button, at, mut cmds)
+        .Menu(what) => {
+            let .Some((of, picked)) = gallery.menu_on(mut s.menu, what, mut cmds, { msg => Msg.Menu { msg } }) else { return }
+            step(mut s, Item { list: of / LIST_FROM, id: of % LIST_FROM }, if picked == 0 { .Top } else { .Bottom }, mut cmds)
+        }
+        .Unlit => s.lit = .None
+        .Check(id) => if s.checked.contains(id) { s.checked.retain { i => i != id } } else { s.checked.push(id) }
+        .Compare(index) => {
+            s.chosen = index
+            for i in 0..s.lists.len() { s.lists[i].grip = GRIPS[index] }
+        }
+    }
+}
+
+priv fn open_menu(mut s: State, item: Item, button: ui.Id, at: dnd.Rect, mut cmds: ui.Cmds<Msg>) {
+    let of = item.list * LIST_FROM + item.id
+    s.menu = gallery.open_menu(mut cmds, menu_items(s, of), of, button, at)
+}
+
+priv fn step(mut s: State, item: Item, towards: dnd.Edge, mut cmds: ui.Cmds<Msg>) {
+    let .Some(at) = find(s, item) else { return }
+    if towards == .Top && at > 0 { move_item(mut s, item, at, at - 1, mut cmds) }
+    if towards == .Bottom && at + 1 < s.lists[item.list].items.len() { move_item(mut s, item, at, at + 1, mut cmds) }
+}
+
+priv fn on_drag(mut s: State, signal: dnd.ui.Signal<Item>, mut cmds: ui.Cmds<Msg>) {
+    let item = signal.source
+    if signal.id != row_id(item) && s.drag.is_click(signal) { open_menu(mut s, item, signal.id, signal.rect, mut cmds) }
+    if signal.step() is .Some(towards) { step(mut s, item, towards, mut cmds); return }
+    let events = s.drag.handle(signal) { zone, at, moving =>
+        if zone.data.item.list != moving.list { .None } else {
+            .Some(dnd.Offer { data: Place { edge: dnd.closest_edge(zone.rect, at, [.Top, .Bottom]), ..zone.data } })
+        }
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        let .Some(target) = e.current.innermost() else { continue }
+        let (.Some(from), .Some(to)) = (find(s, item), find(s, target.data.item)) else { continue }
+        move_item(mut s, item, from, dnd.landing_index(from, to, target.data.edge), mut cmds)
+    }
+}
+
+priv fn move_item(mut s: State, item: Item, from: u64, to: u64, mut cmds: ui.Cmds<Msg>) {
+    if from == to { return }
+    dnd.reorder(mut s.lists[item.list].items, from, to)
+    s.lit = .Some(item)
+    cmds.after(gallery.flash_time(), .Unlit)
+    s.drag.announce("You've moved ${name(s, item)} from position ${from + 1} to position ${to + 1} of ${s.lists[item.list].items.len()}.")
+}
+
+/// A line where the item would go, unless it would stay where it is.
+pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
+    let .Some(item) = s.drag.source() else { return [] }
+    let .Some(at) = s.drag.location() else { return [] }
+    let .Some(target) = at.innermost() else { return [] }
+    let (.Some(from), .Some(to)) = (find(s, item), find(s, target.data.item)) else { return [] }
+    let .Some(edge) = target.data.edge else { return [] }
+    if dnd.landing_index(from, to, .Some(edge)) == from { return [] }
+    [dnd.ui.Mark { key: target.key, kind: .Line { edge, gap: 0.0 } }]
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.col("rows", ui.Box { h: .Hug, gap: 16.0 }) { mut v =>
+        if s.page == .Compare {
+            v.row("grips", ui.Box { h: .Hug, gap: 20.0 }) { mut v =>
+                for i in 0..GRIPS.len() { gallery.choice(mut v, GRIP_NAMES[i], i == s.chosen, .Round, .Compare { index: i }) }
+            }
+            let text = v.style(ui.Style { color: .Some(gallery.faint_ink()), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+            v.text_box("about", GRIP_ABOUT[s.chosen], .Fill, .Hug, text)
+        }
+        v.row("lists", ui.Box { h: .Hug, gap: 16.0 }) { mut v => for i in 0..s.lists.len() { list(mut v, s, i) } }
+    }
+}
+
+priv fn list(mut v: ui.View<Msg>, s: State, i: u64) {
+    let kind = s.lists[i].kind
+    let width: f32 = match kind { .Fruit => 240.0, .Backlog => 720.0, .Tasks => if s.page == .Compare { 440.0 } else { 560.0 }, .Fields => if s.page == .Compare { 340.0 } else { 400.0 } }
+    let sunken = v.style(ui.Style { bg: if kind == .Backlog { .Some(gallery.sunken()) } else { .None }, radius: 8.0, pad: ui.Insets.all(if kind == .Backlog { 8.0 } else { 0.0 }) })
+    let frame = v.style(ui.Style {
+        bg: .Some(gallery.white()), radius: if kind == .Backlog { 0.0 } else { 4.0 }, border: if kind == .Fruit { .None } else { .Some(gallery.line()) }, border_w: if kind == .Fruit { 0.0 } else { 1.0 }
+        pad: ui.Insets.all(1.0), clip_children: true
+    })
+    v.col_ix(i, ui.Box { w: .Fixed(width), h: .Hug, gap: 8.0, style: sunken }) { mut v =>
+        if kind == .Backlog { sprint(mut v) }
+        v.col("frame", ui.Box { h: .Hug, style: frame }) { mut v =>
+            if kind == .Fields { title(mut v, "Your pinned fields") }
+            v.col("items", ui.Box { h: .Hug }) { mut v =>
+                for id in s.lists[i].items { whole_row(mut v, s, Item { list: i, id }) }
+            }
+        }
+        if kind != .Fields || s.page == .Compare { return }
+        v.spacer("gap", .Fill, .Fixed(8.0))
+        v.col("details", ui.Box { h: .Hug, style: frame }) { mut v =>
+            title(mut v, "Details")
+            let pad = v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) })
+            for id in 4..6 { v.row_ix(id, ui.Box { h: .Fixed(40.0), gap: 8.0, align: .Center, style: pad }) { mut v => field(mut v, id) } }
+        }
+    }
+}
+
+priv fn title(mut v: ui.View<Msg>, text: str) {
+    let pad = v.style(ui.Style { pad: ui.Insets.all(12.0) })
+    let strong = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+    let line = v.style(ui.Style { bg: .Some(gallery.line()) })
+    v.row("title", ui.Box { h: .Hug, style: pad }) { mut v => v.text("text", text, strong) }
+    v.rect("edge", ui.Box { h: .Fixed(1.0), style: line })
+}
+
+/// The heading of the backlog, which does nothing.
+priv fn sprint(mut v: ui.View<Msg>) {
+    let strong = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+    let faint = v.style(ui.Style { color: .Some(gallery.faint_ink()), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(12.0, 4.0) })
+    v.row("sprint", ui.Box { h: .Hug, gap: 8.0, align: .Center, style: pad }) { mut v =>
+        v.system_symbol("arrow", "chevron.down", 14.0, 10.0, ui.FACE_MEDIUM, .Color { color: gallery.ink() })
+        v.text("title", "Sprint Title", strong)
+        v.text("dates", "29 Aug — 12 Sep", faint)
+        v.text("count", "(23 work items)", faint)
+        v.spacer("space", .Fill, .Fixed(1.0))
+        for i in 0..3 { v.row_ix(i, ui.Box { w: .Hug, h: .Hug }) { mut v => gallery.tag(mut v, "days", "0d", 8.0) } }
+    }
+    let inset = v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } })
+    v.row("people", ui.Box { h: .Hug, gap: 4.0, style: inset }) { mut v => for i in 1..6 { v.row_ix(i, ui.Box { w: .Hug, h: .Hug }) { mut v => gallery.initial(mut v, gallery.people.name(i), gallery.people.color(i), 24.0) } } }
+}
+
+priv fn whole_row(mut v: ui.View<Msg>, s: State, item: Item) {
+    let box = v.open_col_ix(item.id, ui.Box { h: .Hug })
+    row(mut v, s, item)
+    v.end(move box)
+    if s.lists[item.list].grip == .Handle { return }
+    v.describe(ui.SELECTABLE, name(s, item))
+    dnd.ui.draggable(mut v, s.drag, item) { signal => .Drag { signal } }
+}
+
+priv fn row(mut v: ui.View<Msg>, s: State, item: Item) {
+    let (kind, grip) = (s.lists[item.list].kind, s.lists[item.list].grip)
+    let id = row_id(item)
+    let open = match s.menu { .Some(m) => m.of == item.list * LIST_FROM + item.id, .None => false }
+    let near = open || v.hover_within(id)
+    let checked = kind == .Backlog && s.checked.contains(item.id)
+    let base = if checked { gallery.selected() } else if v.hover_within(id) && kind != .Fruit { gallery.sunken() } else { gallery.white() }
+    let back = gallery.flash(mut v, base, s.lit == .Some(item))
+    let handle = grip == .Handle || grip == .HoverHandle
+    let style = v.style(ui.Style { bg: .Some(back), pad: ui.Insets { left: if handle { 4.0 } else { 12.0 }, top: 0.0, right: 8.0, bottom: 0.0 }, opacity: if s.drag.source() == .Some(item) { 0.4 } else { 1.0 } })
+    v.row("row", ui.Box { h: .Fixed(if kind == .Fruit { 28.0 } else { 40.0 }), gap: 8.0, align: .Center, style }) { mut v =>
+        if handle {
+            // A subtask has its sign where the handle comes.
+            let shown = grip == .Handle || near
+            v.stack("grip", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0) }) { mut v =>
+                if kind == .Tasks && !shown { sign(mut v) }
+                let style = v.style(ui.Style { opacity: if shown { 1.0 } else { 0.0 } })
+                v.row("show", ui.Box { h: .Hug, style }) { mut v =>
+                    gallery.handle(mut v, "Reorder ${name(s, item)}")
+                    dnd.ui.drag_handle(mut v, s.drag, item, id) { signal => .Drag { signal } }
+                }
+            }
+        } else if kind == .Tasks { v.stack("grip", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0) }) { mut v => sign(mut v) } }
+        content(mut v, s, item, near || checked)
+        if grip == .Menu || grip == .HoverMenu {
+            let style = v.style(ui.Style { opacity: if grip == .Menu || near { 1.0 } else { 0.0 } })
+            v.row("menu", ui.Box { w: .Hug, h: .Hug, style }) { mut v => gallery.more_button(mut v, "Move ${name(s, item)}", false) { button, at => .Open { item, button, at } } }
+        }
+    }
+    let .Some(at) = find(s, item) else { return }
+    if kind == .Fruit || kind == .Fields || at + 1 == s.lists[item.list].items.len() { return }
+    let line = v.style(ui.Style { bg: .Some(gallery.line()) })
+    v.rect("edge", ui.Box { h: .Fixed(1.0), style: line })
+}
+
+priv fn sign(mut v: ui.View<Msg>) { v.system_symbol("sign", "checkmark.square.fill", 24.0, 15.0, ui.FACE_REGULAR, .Color { color: ui.Color.from_rgb(0x388BFF, 1.0) }) }
+
+priv fn content(mut v: ui.View<Msg>, s: State, item: Item, near: bool) {
+    let id = item.id
+    let text = gallery.ink_style(mut v)
+    let faint = v.style(ui.Style { color: .Some(gallery.faint_ink()), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let link = v.style(ui.Style { color: .Some(gallery.brand()), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    match s.lists[item.list].kind {
+        .Fruit => v.text_box("label", FRUIT[id], .Fill, .Hug, text)
+        .Fields => field(mut v, id)
+        .Tasks => {
+            v.text("key", KEYS[id], link)
+            cut_text(mut v, TASKS[id], text)
+            gallery.task_end(mut v)
+        }
+        .Backlog => {
+            let style = v.style(ui.Style { opacity: if near { 1.0 } else { 0.0 } })
+            let box = v.open_row("checkbox", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), align: .Center, justify: .Center, style })
+            gallery.check(mut v, s.checked.contains(id), .Box)
+            v.end(move box)
+            v.describe(ui.SELECTABLE | if s.checked.contains(id) { ui.SELECTED } else { 0 }, "Select ${TASKS[id]}")
+            v.on_click(.Check { id })
+            v.system_symbol("story", "bookmark.square.fill", 20.0, 15.0, ui.FACE_REGULAR, .Color { color: ui.Color.from_rgb(0x22A06B, 1.0) })
+            v.text("key", KEYS[id], faint)
+            cut_text(mut v, TASKS[id], text)
+            gallery.tag(mut v, "state", "Todo", 3.0)
+            gallery.tag(mut v, "days", "0d", 8.0)
+            v.system_symbol("minor", "chevron.down", 14.0, 11.0, ui.FACE_MEDIUM, .Color { color: ui.Color.from_rgb(0x388BFF, 1.0) })
+            gallery.avatar(mut v, 24.0)
+        }
+    }
+}
+
+/// One line that is cut off where there is no more room.
+priv fn cut_text(mut v: ui.View<Msg>, text: str, style: ui.StyleId) {
+    let cut = v.style(ui.Style { clip_children: true })
+    v.row("label", ui.Box { h: .Fixed(20.0), align: .Center, style: cut }) { mut v => v.text("text", text, style) }
+}
+
+priv fn field(mut v: ui.View<Msg>, id: u64) {
+    let text = gallery.ink_style(mut v)
+    let label = v.style(ui.Style { color: .Some(gallery.faint_ink()), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    v.text_box("label", FIELDS[id], .Fixed(130.0), .Hug, label)
+    v.row("value", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        if id == 0 {
+            v.system_symbol("sign", "chevron.up.2", 24.0, 13.0, ui.FACE_MEDIUM, .Color { color: gallery.danger() })
+            v.text("text", "Major", text)
+        } else if id == 1 || id == 2 {
+            gallery.initial(mut v, gallery.people.name(id), gallery.people.color(id), 24.0)
+            v.text("text", gallery.people.name(id), text)
+        } else if id == 3 {
+            gallery.tag(mut v, "first", "jira", 3.0)
+            gallery.tag(mut v, "second", "work-item-view", 3.0)
+        } else if id == 4 { gallery.tag(mut v, "points", "3", 8.0) } else { v.text("text", "Jan 1, 1970", text) }
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    let look = dnd.ui.Look { away: .Some(ui.Size { w: 16.0, h: 8.0 }), ..gallery.drop_look() }
+    dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v => if s.drag.source() is .Some(item) { gallery.chip(mut v, name(s, item)) } }
+    if s.menu is .Some(m) { gallery.menu(mut v, m, menu_items(s, m.of)) { msg => .Menu { msg } } }
+}

@@ -60,6 +60,8 @@ pub struct Zone<T> {
     /// It is a `scroll` node. Zones inside it can't be reached where they are scrolled out of it, and it
     /// scrolls when something is dragged near its top or bottom.
     pub clips: bool = false
+    /// It also scrolls while the pointer is this far above or below it, if no other list is there.
+    pub reach: f32 = 0.0
 }
 
 @derive(Copy)
@@ -77,6 +79,8 @@ pub struct Controller<S, T> {
     /// The pointer as of the last signal.
     priv last: dnd.Input = dnd.Input { x: 0.0, y: 0.0 }
     priv zones: Vec<dnd.Zone<T>> = []
+    /// The `reach` of each of `zones`.
+    priv reaches: Vec<f32> = []
     priv viewport: Option<dnd.Rect> = .None
     priv moved: bool = false
     priv scroll: dnd.ScrollClock = dnd.ScrollClock.new()
@@ -249,10 +253,12 @@ pub fn Controller.sync<Msg, S: std.Clone + std.Storable, T: std.Clone + std.Stor
     mut c: Controller<S, T>, scene: ui.Scene<Msg>, zones: [Zone<T>],
 ) -> Option<Signal<S>> {
     let found: Vec<dnd.Zone<T>> = []
+    c.reaches.clear()
     for z in zones {
         let .Some(r) = scene.rect_of(z.id) else { continue }
         let parent: Option<u64> = match z.parent { .Some(id) => .Some(id.bits), .None => .None }
         found.push(dnd.Zone { key: z.id.bits, data: z.data.clone(), parent, rect: dnd.ui.to_rect(r), clips: z.clips })
+        c.reaches.push(z.reach)
     }
     let moved = !is_same_places(found, c.zones)
     c.zones = move found
@@ -271,11 +277,24 @@ priv fn is_same_places<T>(a: [dnd.Zone<T>], b: [dnd.Zone<T>]) -> bool {
     true
 }
 
+/// The pointer, or the nearest point in a list that it is above or below and within reach of.
+priv fn Controller.scroll_point<S, T>(c: Controller<S, T>) -> dnd.Input {
+    let at = c.last
+    for z in c.zones { if z.clips && z.rect.contains(at.x, at.y) { return at } }
+    for i in 0..c.zones.len() {
+        let r = c.zones[i].rect
+        if !c.zones[i].clips || at.x < r.x || at.x >= r.x + r.w || r.h < 2.0 { continue }
+        if at.y < r.y && at.y >= r.y - c.reaches[i] { return dnd.Input { y: r.y + 1.0, ..at } }
+        if at.y >= r.y + r.h && at.y < r.y + r.h + c.reaches[i] { return dnd.Input { y: r.y + r.h - 1.0, ..at } }
+    }
+    at
+}
+
 /// Scrolls the lists under the pointer during a drag. The innermost list that can scroll does, as with
 /// a mouse wheel. Returns whether to draw and call this again right away, as the pointer may be still.
 pub fn Controller.auto_scroll<Msg, S, T>(mut c: Controller<S, T>, mut scene: ui.Scene<Msg>, now_ns: u64) -> bool {
     if !c.is_dragging() { c.scroll.reset(); return false }
-    let at = c.last
+    let at = c.scroll_point()
     let keys: Vec<u64> = []
     let lists: Vec<dnd.Scroller> = []
     let cursor = scene.pointer_routes_len()

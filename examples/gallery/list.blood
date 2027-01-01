@@ -1,4 +1,5 @@
-// Derived from Pragmatic drag and drop, packages/documentation/examples/list.vr.ap.tsx.
+// Derived from Pragmatic drag and drop, packages/documentation/examples/list.vr.ap.tsx and
+// packages/documentation/examples/flash-prototype.tsx.
 // Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
 // Modified: translated from React to Blood. Alt and an arrow key on a handle moves its item too.
 
@@ -13,7 +14,29 @@ pub struct State {
     pub menu: Option<gallery.Menu> = .None
     /// The item that has just moved.
     pub lit: Option<u64> = .None
+    /// Shows settings for how the light fades, and uses them.
+    pub timing: Option<Timing> = .None
 }
+
+@derive(Copy, Eq)
+pub struct Timing {
+    /// Indices into `DURATIONS` and `CURVES`.
+    pub duration: u64 = 0
+    pub curve: u64 = 0
+    /// The item whose light fades, and since when.
+    pub item: Option<u64> = .None
+    pub since_ns: u64 = 0
+    /// How far it has faded, from 0 to 1.
+    pub part: f32 = 1.0
+}
+
+const DURATIONS: [u64; 3] = [100, 350, 700]
+const DURATION_NAMES: [str; 3] = ["Small: 100 ms", "Medium: 350 ms", "Large: 700 ms (Atlassian's own)"]
+const CURVES: [motion.Ease; 5] = [
+    .Bezier { x1: 0.15, y1: 1.0, x2: 0.3, y2: 1.0 }, .Bezier { x1: 0.8, y1: 0.0, x2: 0.0, y2: 0.8 }, .Bezier { x1: 0.2, y1: 0.0, x2: 0.0, y2: 1.0 },
+    .Linear, .Bezier { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1.0 },
+]
+const CURVE_NAMES: [str; 5] = ["easeInOut", "easeIn", "easeOut", "Linear", "Browser default (Atlassian's own)"]
 
 @derive(Copy, Eq)
 pub struct Place {
@@ -26,6 +49,8 @@ pub enum Msg {
     Drag { signal: dnd.ui.Signal<u64> }
     Menu { msg: gallery.MenuMsg }
     Unlit
+    Duration { index: u64 }
+    Curve { index: u64 }
 }
 
 const LABELS: [str; 8] = [
@@ -49,8 +74,27 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             move_item(mut s, at, gallery.order_to(at, s.items.len(), picked), mut cmds)
         }
         .Unlit => s.lit = .None
+        .Duration(index) => if s.timing is .Some(t) { s.timing = .Some(Timing { duration: index, ..t }) }
+        .Curve(index) => if s.timing is .Some(t) { s.timing = .Some(Timing { curve: index, ..t }) }
     }
 }
+
+/// Moves the light on. Returns whether to draw, and call this again.
+pub fn tick(mut s: State, now_ns: u64) -> bool {
+    let .Some(t) = s.timing else { return false }
+    if s.lit is .Some(item) {
+        s.lit = .None
+        s.timing = .Some(Timing { item: .Some(item), since_ns: now_ns, part: 0.0, ..t })
+        return true
+    }
+    if t.item.is_none() { return false }
+    let part = now_ns.saturating_sub(t.since_ns).to_f32() / (DURATIONS[t.duration] * 1_000_000).to_f32()
+    s.timing = if part >= 1.0 { .Some(Timing { item: .None, part: 1.0, ..t }) } else { .Some(Timing { part, ..t }) }
+    true
+}
+
+/// How bright an item is, from 0 to 1.
+fn light(t: Timing, item: u64) -> f32 { if t.item == .Some(item) { 1.0 - motion.ease_at(CURVES[t.curve], t.part) } else { 0.0 } }
 
 priv fn on_drag(mut s: State, signal: dnd.ui.Signal<u64>, mut cmds: ui.Cmds<Msg>) {
     let .Some(from) = find(s, signal.source) else { return }
@@ -106,10 +150,29 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.col_ix(s.items[i], ui.Box {}) { mut v => row(mut v, s, s.items[i], i + 1 == s.items.len()) }
         }
     }
+    if s.timing is .Some(t) { settings(mut v, t) }
+}
+
+priv fn settings(mut v: ui.View<Msg>, t: Timing) {
+    let head = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+    v.spacer("gap", .Fill, .Fixed(24.0))
+    v.row("settings", ui.Box { h: .Hug, gap: 48.0 }) { mut v =>
+        v.col("durations", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { mut v =>
+            v.text("title", "Duration", head)
+            for i in 0..DURATIONS.len() { gallery.choice(mut v, DURATION_NAMES[i], i == t.duration, .Round, .Duration { index: i }) }
+        }
+        v.col("curves", ui.Box { w: .Hug, h: .Hug, gap: 6.0 }) { mut v =>
+            v.text("title", "Easing", head)
+            for i in 0..CURVES.len() { gallery.choice(mut v, CURVE_NAMES[i], i == t.curve, .Round, .Curve { index: i }) }
+        }
+    }
 }
 
 priv fn row(mut v: ui.View<Msg>, s: State, item: u64, last: bool) {
-    let back = gallery.flash(mut v, gallery.white(), s.lit == .Some(item))
+    let back = match s.timing {
+        .Some(t) => ui.Color.mix_srgb(gallery.white(), ui.Color.from_rgb(0xCCE0FF, 1.0), std.num.clamp(light(t, item), 0.0, 1.0))
+        .None => gallery.flash(mut v, gallery.white(), s.lit == .Some(item))
+    }
     let held = s.drag.source() == .Some(item)
     let style = v.style(ui.Style { bg: .Some(back), pad: ui.Insets.all(8.0), opacity: if held { 0.4 } else { 1.0 } })
     let text = gallery.ink_style(mut v)

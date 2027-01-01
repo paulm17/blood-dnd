@@ -1,0 +1,69 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/manual-focus-restoration.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood.
+
+/// A button that keeps the focus when what it is in moves elsewhere.
+namespace gallery.teams
+
+/// A zone's data is the index of its team.
+pub struct State {
+    pub drag: dnd.ui.Controller<(), u64> = dnd.ui.Controller.new<(), u64>()
+    pub team: u64 = 0
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<()> }
+    Swap
+}
+
+const NAMES: [str; 2] = ["Blue team", "Red team"]
+const COLORS: [u32; 2] = [0x1D7AFC, 0xE2483D]
+const ROOT: ui.Id = gallery.EXAMPLE.child("teams")
+
+fn button_id(team: u64) -> ui.Id { ROOT.index(team).child("swap") }
+
+pub fn zones(_s: State) -> Vec<dnd.ui.Zone<u64>> { [dnd.ui.Zone { id: ROOT.index(i), data: i } for i in 0..2] }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Swap => {
+            s.team = 1 - s.team
+            // It is another node now, which doesn't have the focus by itself.
+            cmds.focus(button_id(s.team))
+        }
+        .Drag(signal) => {
+            let events = s.drag.handle(signal) { zone, _at, _source => .Some(dnd.Offer { data: zone.data }) }
+            for e in events { if e.kind == .Drop { if e.current.innermost() is .Some(t) { s.team = t.data } } }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let title = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(20.0, ui.FACE_MEDIUM) })
+    v.row("teams", ui.Box { h: .Hug }) { mut v =>
+        for i in 0..2 {
+            let style = v.style(ui.Style { bg: .Some(gallery.white()), border: .Some(ui.Color.from_rgb(COLORS[i], 1.0)), border_w: 1.0, radius: 4.0, pad: ui.Insets.all(24.0) })
+            v.col_ix(i, ui.Box { w: .Fixed(240.0), h: .Fixed(240.0), align: .Center, style }) { mut v =>
+                v.text("name", NAMES[i], title)
+                v.spacer("space", .Fill, .Fill)
+                if s.team != i { return }
+                let box = v.open_col("player", ui.Box { w: .Fixed(96.0), h: .Fixed(96.0) })
+                gallery.avatar(mut v, 96.0)
+                v.end(move box)
+                v.describe(0, "Player")
+                dnd.ui.draggable(mut v, s.drag, ()) { signal => .Drag { signal } }
+                v.spacer("gap", .Fill, .Fixed(8.0))
+                let blue = v.style(ui.Style {
+                    bg: .Some(gallery.brand()), hover_bg: .Some(ui.Color.from_rgb(0x0055CC, 1.0)), color: .Some(gallery.white())
+                    font: ui.Font.sized(14.0, ui.FACE_MEDIUM), radius: 4.0, pad: ui.Insets.xy(12.0, 7.0)
+                })
+                v.button_box("swap", "Swap team", .Hug, .Fixed(32.0), blue, .Swap)
+            }
+        }
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    dnd.ui.layer(mut v, s.drag, [], gallery.drop_look()) { mut v => gallery.avatar(mut v, 96.0) }
+}

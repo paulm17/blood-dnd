@@ -3,6 +3,17 @@ namespace gallery
 
 @derive(Copy, Eq)
 pub enum Page {
+    Compare
+    Backlog
+    Tasks
+    Fields
+    Fruit
+    Teams
+    NestedTargets
+    NestedDrags
+    Flash
+    Long
+    Multi
     Menus
     Handles
     Tutorial
@@ -55,6 +66,19 @@ pub fn groups() -> Vec<Group> {
         Group { title: "Design guidelines", entries: [
             Entry { page: .Handles, title: "Drag handles", about: "Ways to show that something can be dragged. Nothing moves here." },
             Entry { page: .Menus, title: "Action menus", about: "Each of these has a menu that does the same as dragging. Nothing moves here." },
+        ] },
+        Group { title: "More patterns", entries: [
+            Entry { page: .Multi, title: "Board: several cards", about: "Click cards to select them, with Command for one more and with Shift for a range. Drag one of them to move them all." },
+            Entry { page: .Long, title: "Board: long columns", about: "Columns of 30 cards. Drag a card to the end of a column, or past it, and the column scrolls for as long as you hold the card there." },
+            Entry { page: .Flash, title: "Flash after a move", about: "An item lights up where it lands. Choose how fast and how the light fades, and move an item to see it." },
+            Entry { page: .NestedDrags, title: "Nested draggables", about: "Items inside each other that can each be dragged. Click one to hold it in place, or to let it go again." },
+            Entry { page: .NestedTargets, title: "Nested drop targets", about: "The blue ones would get the drop, from the inside out. One that refuses drops is left out, and a sticky one stays the target after you leave it." },
+            Entry { page: .Teams, title: "Keeping the focus", about: "Drag the player to the other team, or use the button, which keeps the focus although it goes along." },
+            Entry { page: .Fruit, title: "Drag handle button", about: "A small list. Drag an item by its handle, or click the handle for a menu." },
+            Entry { page: .Fields, title: "Pinned fields", about: "Drag a field by any part. Its handle shows when you point at it, and opens a menu." },
+            Entry { page: .Tasks, title: "Subtasks", about: "The handle takes the place of the subtask's sign when you point at it." },
+            Entry { page: .Backlog, title: "Backlog", about: "Drag an item by any part. Point at it to select it, or to move it with its menu." },
+            Entry { page: .Compare, title: "List comparison", about: "The same lists with other ways to move their items." },
         ] },
         Group { title: "Browser only", entries: [
             Entry { page: .Missing, title: "Board in iframes", about: "Shows drags between web pages that are inside each other. A desktop window has no such thing." },

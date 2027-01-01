@@ -102,6 +102,27 @@ test "a list scrolls while something is held near its end, and its rows pass und
     assert !app.drag.auto_scroll(mut w, now)
 }
 
+test "a list with reach also scrolls while the pointer is above or below it" {
+    let app = App {}
+    let w = ui.Scene.open<Msg>(256, 200.0, 200.0)
+    turn(mut w, mut app)
+    let steps: [ui.Input; 3] = [.Move { x: 25.0, y: 25.0 }, .Down { x: 25.0, y: 25.0 }, .Move { x: 75.0, y: 120.0 }]
+    for i in 0..3 { w.input(mut app, steps[i].clone()); turn(mut w, mut app) }
+    assert !app.drag.auto_scroll(mut w, 0)
+    let near = zones()
+    near[0].reach = 60.0
+    let _ = app.drag.sync(w, near)
+    assert !app.drag.auto_scroll(mut w, 0)
+    near[0].reach = 80.0
+    let _ = app.drag.sync(w, near)
+    assert app.drag.auto_scroll(mut w, 0)
+    let _ = app.drag.auto_scroll(mut w, 10_000_000)
+    assert w.scroll_of(LIST) > 0.0
+    // Beside it, or after the end of the list, nothing scrolls.
+    w.input(mut app, .Move { x: 120.0, y: 120.0 })
+    assert !app.drag.auto_scroll(mut w, 20_000_000)
+}
+
 test "a window of a Runner is measured, and one that isn't open is left alone" {
     provide { ui.WindowHost } {
         let r = ui.app.Runner.open_headless<u64, Msg>()

@@ -1,0 +1,90 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/nested-draggables.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood, and the borders aren't dashed.
+
+/// Things to drag that are inside each other, each of which can be held in place.
+namespace gallery.nested_drags
+
+/// Items are dragged as their index in `NAMES`. There is one place to drop them.
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, ()> = dnd.ui.Controller.new<u64, ()>()
+    /// The items that can't be dragged.
+    pub fixed: Vec<u64> = []
+    pub last: Option<u64> = .None
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<u64> }
+    Toggle { item: u64 }
+}
+
+const NAMES: [str; 7] = ["1", "1-1", "1-1-1", "1-1-2", "1-2", "1-2-1", "1-2-2"]
+/// What each of them is inside.
+const PARENTS: [Option<u64>; 7] = [.None, .Some(0), .Some(1), .Some(1), .Some(0), .Some(4), .Some(4)]
+
+const ROOT: ui.Id = gallery.EXAMPLE.child("nested")
+const TARGET: ui.Id = ROOT.child("target")
+
+pub fn zones(_s: State) -> Vec<dnd.ui.Zone<()>> { [dnd.ui.Zone { id: TARGET, data: () }] }
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Toggle(item) => toggle(mut s, item)
+        .Drag(signal) => {
+            if s.drag.is_click(signal) { toggle(mut s, signal.source) }
+            let events = s.drag.handle(signal) { _zone, _at, _item => .Some(dnd.Offer { data: () }) }
+            for e in events { if e.kind == .Drop && e.current.innermost().is_some() { s.last = .Some(e.source) } }
+        }
+    }
+}
+
+priv fn toggle(mut s: State, item: u64) {
+    if s.fixed.contains(item) { s.fixed.retain { i => i != item } } else { s.fixed.push(item) }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.row("nested", ui.Box { w: .Fixed(796.0), h: .Hug, gap: 8.0 }) { mut v =>
+        item(mut v, s, 0)
+        let over = s.drag.has_target()
+        let style = v.style(ui.Style {
+            bg: .Some(ui.Color.from_rgb(if over { 0xCCE0FF } else { 0xF3F0FF }, 1.0)), border: .Some(ui.Color.from_rgb(if over { 0x388BFF } else { 0x8270DB }, 1.0)), border_w: 1.0
+        })
+        let strong = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+        let text = gallery.ink_style(mut v)
+        v.col("target", ui.Box { h: .Fill, gap: 4.0, align: .Center, justify: .Center, style }) { mut v =>
+            v.text("title", "Drop on me!", strong)
+            v.text("last", "Last dropped: ${match s.last { .Some(i) => NAMES[i], .None => "none" }}", text)
+        }
+    }
+}
+
+priv fn item(mut v: ui.View<Msg>, s: State, i: u64) {
+    let fixed = s.fixed.contains(i)
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(if fixed { 0xFFECEB } else { 0xDCFFF1 }, 1.0)), border: .Some(gallery.line()), border_w: 1.0, pad: ui.Insets.all(8.0)
+    })
+    v.col_ix(i, ui.Box { h: .Hug, gap: 4.0, style }) { mut v =>
+        let box = v.open_col("bar", ui.Box { h: .Hug })
+        bar(mut v, i, !fixed, if s.drag.source() == .Some(i) { 0.4 } else { 1.0 })
+        v.end(move box)
+        v.describe(ui.SELECTABLE | if fixed { 0 } else { ui.SELECTED }, "Dragging allowed for ${NAMES[i]}")
+        if fixed { v.on_click(.Toggle { item: i }) } else { dnd.ui.draggable(mut v, s.drag, i) { signal => .Drag { signal } } }
+        for k in 0..NAMES.len() { if PARENTS[k] == .Some(i) { item(mut v, s, k) } }
+    }
+}
+
+priv fn bar(mut v: ui.View<Msg>, i: u64, on: bool, opacity: f32) {
+    let style = v.style(ui.Style { border: .Some(gallery.faint_ink()), border_w: 1.0, pad: ui.Insets.all(8.0), opacity })
+    let text = gallery.ink_style(mut v)
+    let small = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    v.row("inside", ui.Box { h: .Hug, gap: 6.0, align: .Center, style }) { mut v =>
+        gallery.check(mut v, on, .Box)
+        v.text_box("label", "Dragging allowed?", .Fill, .Hug, text)
+        v.text("id", "(id: ${NAMES[i]})", small)
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    dnd.ui.layer(mut v, s.drag, [], gallery.drop_look()) { mut v => if s.drag.source() is .Some(i) { bar(mut v, i, true, 0.9) } }
+}

@@ -1,0 +1,49 @@
+namespace gallery.rows_tests
+
+priv fn row(list: u64, id: u64) -> ui.Id { gallery.rows.row_id(gallery.rows.Item { list, id }) }
+
+test "a list with handles is dragged by them only" {
+    let t = gallery.bench_tests.Bench.open(.Fruit)
+    let low = t.part(row(0, 2), 0.5, 0.9)
+    t.drag([t.part(row(0, 0), 0.6, 0.5), low])
+    assert t.app.s.fruit.lists[0].items == [0, 1, 2]
+    t.drag([t.middle(row(0, 0).child("row").child("grip").child("show").child("handle")), low])
+    assert t.app.s.fruit.lists[0].items == [1, 2, 0]
+}
+
+test "other rows are dragged by any part, and a handle that waited opens the menu" {
+    let t = gallery.bench_tests.Bench.open(.Tasks)
+    t.drag([t.part(row(0, 0), 0.6, 0.5), t.part(row(0, 2), 0.5, 0.9)])
+    assert t.app.s.tasks.lists[0].items[0..3] == [1, 2, 0]
+    t.drag([t.middle(row(0, 2).child("row").child("grip").child("show").child("handle"))])
+    assert t.app.s.tasks.menu.is_some()
+    t.drag([t.middle(gallery.menu_item_id(0))])
+    assert t.app.s.tasks.lists[0].items[0..3] == [2, 1, 0]
+    // A click on the row itself opens nothing.
+    t.drag([t.part(row(0, 1), 0.6, 0.5)])
+    assert t.app.s.tasks.menu.is_none()
+}
+
+test "a checkbox of the backlog selects its item, which can still be dragged" {
+    let t = gallery.bench_tests.Bench.open(.Backlog)
+    t.drag([t.middle(row(0, 3).child("row").child("checkbox"))])
+    assert t.app.s.backlog.checked == [3]
+    t.drag([t.part(row(0, 3), 0.6, 0.5), t.part(row(0, 0), 0.5, 0.1)])
+    assert t.app.s.backlog.lists[0].items[0..2] == [3, 0] && t.app.s.backlog.checked == [3]
+    t.drag([t.middle(row(0, 0).child("row").child("menu").child("more"))])
+    t.drag([t.middle(gallery.menu_item_id(1))])
+    assert t.app.s.backlog.lists[0].items[0..3] == [3, 1, 0]
+}
+
+test "items stay in their own list, and the choice changes how both lists work" {
+    let t = gallery.bench_tests.Bench.open(.Compare)
+    t.hold([t.part(row(0, 0), 0.6, 0.5), t.part(row(1, 2), 0.5, 0.9)])
+    assert t.app.s.compare.drag.is_dragging() && !t.app.s.compare.drag.has_target()
+    t.send(.Key { key: .Escape })
+    t.drag([t.middle(gallery.EXAMPLE.child("rows").child("grips").child("Menu always visible"))])
+    for list in 0..2 {
+        t.drag([t.middle(row(list, 0).child("row").child("menu").child("more"))])
+        t.drag([t.middle(gallery.menu_item_id(1))])
+        assert t.app.s.compare.lists[list].items[0..2] == [1, 0]
+    }
+}

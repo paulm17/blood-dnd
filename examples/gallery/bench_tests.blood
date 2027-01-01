@@ -98,6 +98,62 @@ priv fn sync(mut s: gallery.State, mut scene: ui.Scene<gallery.Msg>) -> Option<g
             let .Some(signal) = s.menus.drag.sync(scene, zones) else { return .None }
             .Some(.Menus { msg: .Drag { signal } })
         }
+        .Multi => {
+            let zones = gallery.board.zones(s.multi)
+            let .Some(signal) = s.multi.drag.sync(scene, zones) else { return .None }
+            .Some(.Multi { msg: .Drag { signal } })
+        }
+        .Long => {
+            let zones = gallery.board.zones(s.long)
+            let .Some(signal) = s.long.drag.sync(scene, zones) else { return .None }
+            .Some(.Long { msg: .Drag { signal } })
+        }
+        .Flash => {
+            let zones = gallery.list.zones(s.flash)
+            let _ = gallery.list.tick(mut s.flash, scene.now_ns)
+            let .Some(signal) = s.flash.drag.sync(scene, zones) else { return .None }
+            .Some(.Flash { msg: .Drag { signal } })
+        }
+        .NestedDrags => {
+            let zones = gallery.nested_drags.zones(s.nested_drags)
+            let .Some(signal) = s.nested_drags.drag.sync(scene, zones) else { return .None }
+            .Some(.NestedDrags { msg: .Drag { signal } })
+        }
+        .NestedTargets => {
+            let zones = gallery.nested_targets.zones(s.nested_targets)
+            let .Some(signal) = s.nested_targets.drag.sync(scene, zones) else { return .None }
+            .Some(.NestedTargets { msg: .Drag { signal } })
+        }
+        .Teams => {
+            let zones = gallery.teams.zones(s.teams)
+            let .Some(signal) = s.teams.drag.sync(scene, zones) else { return .None }
+            .Some(.Teams { msg: .Drag { signal } })
+        }
+        .Fruit => {
+            let zones = gallery.rows.zones(s.fruit)
+            let .Some(signal) = s.fruit.drag.sync(scene, zones) else { return .None }
+            .Some(.Fruit { msg: .Drag { signal } })
+        }
+        .Fields => {
+            let zones = gallery.rows.zones(s.fields)
+            let .Some(signal) = s.fields.drag.sync(scene, zones) else { return .None }
+            .Some(.Fields { msg: .Drag { signal } })
+        }
+        .Tasks => {
+            let zones = gallery.rows.zones(s.tasks)
+            let .Some(signal) = s.tasks.drag.sync(scene, zones) else { return .None }
+            .Some(.Tasks { msg: .Drag { signal } })
+        }
+        .Backlog => {
+            let zones = gallery.rows.zones(s.backlog)
+            let .Some(signal) = s.backlog.drag.sync(scene, zones) else { return .None }
+            .Some(.Backlog { msg: .Drag { signal } })
+        }
+        .Compare => {
+            let zones = gallery.rows.zones(s.compare)
+            let .Some(signal) = s.compare.drag.sync(scene, zones) else { return .None }
+            .Some(.Compare { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync(scene, zones) else { return .None }

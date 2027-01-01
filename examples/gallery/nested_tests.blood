@@ -1,0 +1,57 @@
+namespace gallery.nested_tests
+
+priv fn item_id(item: u64) -> ui.Id { match gallery.nested_drags.PARENTS[item] { .Some(p) => item_id(p).index(item), .None => gallery.nested_drags.ROOT.index(item) } }
+/// What an item is dragged by.
+priv fn bar_id(item: u64) -> ui.Id { item_id(item).child("bar") }
+
+test "an inner item is dragged and not what it is inside, and one that is held isn't" {
+    let t = gallery.bench_tests.Bench.open(.NestedDrags)
+    let to = t.middle(gallery.nested_drags.TARGET)
+    for i in 0..7 {
+        t.drag([t.part(bar_id(i), 0.6, 0.5), to])
+        assert t.app.s.nested_drags.last == .Some(i)
+    }
+    t.drag([t.middle(bar_id(1))])
+    assert t.app.s.nested_drags.fixed == [1]
+    t.drag([t.part(bar_id(1), 0.6, 0.5), to])
+    assert t.app.s.nested_drags.last == .Some(6)
+    t.drag([t.part(bar_id(2), 0.6, 0.5), to])
+    assert t.app.s.nested_drags.last == .Some(2)
+    t.drag([t.middle(bar_id(1))])
+    assert t.app.s.nested_drags.fixed.is_empty()
+}
+
+priv fn over(t: gallery.bench_tests.Bench) -> Vec<u64> { gallery.nested_targets.over(t.app.s.nested_targets) }
+
+priv fn tick(mut t: gallery.bench_tests.Bench, target: u64, what: str) {
+    t.drag([t.middle(gallery.nested_targets.target_id(target).child("head").child(what))])
+}
+
+test "targets are found from the inside out, without those that refuse" {
+    let t = gallery.bench_tests.Bench.open(.NestedTargets)
+    let card = t.middle(gallery.nested_targets.CARD)
+    let inside = t.part(gallery.nested_targets.target_id(5), 0.4, 0.5)
+    t.hold([card, inside])
+    assert over(t) == [5, 4, 0]
+    t.send(.Up { x: inside.0, y: inside.1 })
+    tick(mut t, 4, "Drop allowed?")
+    t.hold([card, inside])
+    assert over(t) == [5, 0]
+    t.send(.Up { x: inside.0, y: inside.1 })
+    tick(mut t, 0, "Sticky?")
+    t.hold([card, inside, (card.0, card.1 + 200.0)])
+    assert over(t) == [0]
+}
+
+test "the player changes teams by mouse or button, and the button keeps the focus" {
+    let t = gallery.bench_tests.Bench.open(.Teams)
+    t.drag([t.middle(gallery.teams.ROOT.index(0).child("player")), t.middle(gallery.teams.ROOT.index(1))])
+    assert t.app.s.teams.team == 1
+    t.drag([t.middle(gallery.teams.button_id(1))])
+    assert t.app.s.teams.team == 0
+    // Enter goes to what has the focus.
+    t.send(.Key { key: .Enter })
+    assert t.app.s.teams.team == 1
+    t.send(.Key { key: .Enter })
+    assert t.app.s.teams.team == 0
+}

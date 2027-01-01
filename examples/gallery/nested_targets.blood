@@ -1,0 +1,94 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/nested-drop-targets.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood, without a log, and the borders aren't dashed.
+
+/// Drop targets that are inside each other. Each can refuse drops, or stay the target when the pointer leaves.
+namespace gallery.nested_targets
+
+/// A zone's data is its index in `NAMES`.
+pub struct State {
+    pub drag: dnd.ui.Controller<(), u64> = dnd.ui.Controller.new<(), u64>()
+    /// The ones that refuse drops.
+    pub closed: Vec<u64> = []
+    pub sticky: Vec<u64> = []
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<()> }
+    Allow { target: u64 }
+    Stick { target: u64 }
+}
+
+const NAMES: [str; 7] = ["Grandparent 👵", "Parent 1 👩", "Child 1 🧒", "Child 2 👧", "Parent 2 👨", "Child 3 🧑‍🦱", "Child 4 👶"]
+const PARENTS: [Option<u64>; 7] = [.None, .Some(0), .Some(1), .Some(1), .Some(0), .Some(4), .Some(4)]
+
+const ROOT: ui.Id = gallery.EXAMPLE.child("nested")
+const CARD: ui.Id = ROOT.child("left").child("card")
+
+fn target_id(i: u64) -> ui.Id { match PARENTS[i] { .Some(p) => target_id(p).index(i), .None => ROOT.index(i) } }
+
+pub fn zones(_s: State) -> Vec<dnd.ui.Zone<u64>> {
+    let out: Vec<dnd.ui.Zone<u64>> = []
+    for i in 0..NAMES.len() {
+        let parent: Option<ui.Id> = match PARENTS[i] { .Some(p) => .Some(target_id(p)), .None => .None }
+        out.push(dnd.ui.Zone { id: target_id(i), data: i, parent })
+    }
+    out
+}
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Allow(target) => toggle(mut s.closed, target)
+        .Stick(target) => toggle(mut s.sticky, target)
+        .Drag(signal) => {
+            let (closed, sticky) = (s.closed.clone(), s.sticky.clone())
+            let _ = s.drag.handle(signal) { zone, _at, _source =>
+                if closed.contains(zone.data) { .None } else { .Some(dnd.Offer { data: zone.data, sticky: sticky.contains(zone.data) }) }
+            }
+        }
+    }
+}
+
+priv fn toggle(mut list: Vec<u64>, i: u64) { if list.contains(i) { list.retain { k => k != i } } else { list.push(i) } }
+
+/// The targets of the drag, from the inside out.
+fn over(s: State) -> Vec<u64> { match s.drag.location() { .Some(at) => [t.data for t in at.targets], .None => [] } }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.row("nested", ui.Box { w: .Fixed(796.0), h: .Hug, gap: 8.0 }) { mut v =>
+        v.col("left", ui.Box { w: .Fixed(200.0), h: .Hug }) { mut v =>
+            let box = v.open_col("card", ui.Box { h: .Hug })
+            card(mut v, 1.0)
+            v.end(move box)
+            dnd.ui.draggable(mut v, s.drag, ()) { signal => .Drag { signal } }
+        }
+        target(mut v, s, over(s), 0)
+    }
+}
+
+priv fn card(mut v: ui.View<Msg>, opacity: f32) {
+    let style = v.style(ui.Style { bg: .Some(gallery.white()), border: .Some(gallery.line()), border_w: 1.0, pad: ui.Insets.all(8.0), opacity })
+    let strong = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+    v.row("inside", ui.Box { h: .Hug, style }) { mut v => v.text("text", "Drag me 👋", strong) }
+}
+
+priv fn target(mut v: ui.View<Msg>, s: State, over: Vec<u64>, i: u64) {
+    let (open, sticky) = (!s.closed.contains(i), s.sticky.contains(i))
+    let color = if over.contains(i) { ui.Color.from_rgb(0xCCE0FF, 1.0) } else if open { gallery.white() } else { ui.Color.from_rgb(0xFFD5D2, 1.0) }
+    let style = v.style(ui.Style { bg: .Some(color), border: .Some(gallery.faint_ink()), border_w: 1.0, pad: ui.Insets.all(8.0) })
+    let head = v.style(ui.Style { border: .Some(gallery.line()), border_w: 1.0, pad: ui.Insets.xy(8.0, 5.0) })
+    let strong = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+    v.col_ix(i, ui.Box { h: .Hug, gap: 8.0, style }) { mut v =>
+        v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center, style: head }) { mut v =>
+            v.text_box("name", NAMES[i], .Fill, .Hug, strong)
+            gallery.choice(mut v, "Drop allowed?", open, .Box, .Allow { target: i })
+            gallery.choice(mut v, "Sticky?", sticky, .Box, .Stick { target: i })
+        }
+        for k in 0..NAMES.len() { if PARENTS[k] == .Some(i) { target(mut v, s, over, k) } }
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    dnd.ui.layer(mut v, s.drag, [], gallery.drop_look()) { mut v => card(mut v, 0.9) }
+}

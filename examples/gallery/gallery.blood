@@ -29,6 +29,17 @@ pub struct State {
     pub tutorial: gallery.tutorial.State = gallery.tutorial.State {}
     pub handles: gallery.guidelines.State = gallery.guidelines.State {}
     pub menus: gallery.guidelines.State = gallery.guidelines.State { menus: true }
+    pub multi: gallery.board.State = gallery.board.State { multi: true }
+    pub long: gallery.board.State = gallery.board.State { columns: gallery.board.long_columns(), reach: 6000.0 }
+    pub flash: gallery.list.State = gallery.list.State { timing: .Some(gallery.list.Timing {}) }
+    pub nested_drags: gallery.nested_drags.State = gallery.nested_drags.State {}
+    pub nested_targets: gallery.nested_targets.State = gallery.nested_targets.State {}
+    pub teams: gallery.teams.State = gallery.teams.State {}
+    pub fruit: gallery.rows.State = gallery.rows.open(.Fruit)
+    pub fields: gallery.rows.State = gallery.rows.open(.Fields)
+    pub tasks: gallery.rows.State = gallery.rows.open(.Tasks)
+    pub backlog: gallery.rows.State = gallery.rows.open(.Backlog)
+    pub compare: gallery.rows.State = gallery.rows.open(.Compare)
     pub grid: gallery.grid.State = gallery.grid.State {}
 }
 
@@ -50,6 +61,17 @@ pub enum Msg {
     Tutorial { msg: gallery.tutorial.Msg }
     Handles { msg: gallery.guidelines.Msg }
     Menus { msg: gallery.guidelines.Msg }
+    Multi { msg: gallery.board.Msg }
+    Long { msg: gallery.board.Msg }
+    Flash { msg: gallery.list.Msg }
+    NestedDrags { msg: gallery.nested_drags.Msg }
+    NestedTargets { msg: gallery.nested_targets.Msg }
+    Teams { msg: gallery.teams.Msg }
+    Fruit { msg: gallery.rows.Msg }
+    Fields { msg: gallery.rows.Msg }
+    Tasks { msg: gallery.rows.Msg }
+    Backlog { msg: gallery.rows.Msg }
+    Compare { msg: gallery.rows.Msg }
     Grid { msg: gallery.grid.Msg }
 }
 
@@ -96,6 +118,17 @@ pub fn pick(mut s: State, row: Row) {
         .Tutorial => s.tutorial = gallery.tutorial.State {}
         .Handles => s.handles = gallery.guidelines.State {}
         .Menus => s.menus = gallery.guidelines.State { menus: true }
+        .Multi => s.multi = gallery.board.State { multi: true }
+        .Long => s.long = gallery.board.State { columns: gallery.board.long_columns(), reach: 6000.0 }
+        .Flash => s.flash = gallery.list.State { timing: .Some(gallery.list.Timing {}) }
+        .NestedDrags => s.nested_drags = gallery.nested_drags.State {}
+        .NestedTargets => s.nested_targets = gallery.nested_targets.State {}
+        .Teams => s.teams = gallery.teams.State {}
+        .Fruit => s.fruit = gallery.rows.open(.Fruit)
+        .Fields => s.fields = gallery.rows.open(.Fields)
+        .Tasks => s.tasks = gallery.rows.open(.Tasks)
+        .Backlog => s.backlog = gallery.rows.open(.Backlog)
+        .Compare => s.compare = gallery.rows.open(.Compare)
         .Grid => s.grid = gallery.grid.State {}
         .Missing => {}
     }
@@ -122,6 +155,17 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tutorial(inner) => cmds.scope({ move m => Msg.Tutorial { msg: move m } }) { mut c => gallery.tutorial.on(mut s.tutorial, inner, mut c) }
         .Handles(inner) => cmds.scope({ move m => Msg.Handles { msg: move m } }) { mut c => gallery.guidelines.on(mut s.handles, inner, mut c) }
         .Menus(inner) => cmds.scope({ move m => Msg.Menus { msg: move m } }) { mut c => gallery.guidelines.on(mut s.menus, inner, mut c) }
+        .Multi(inner) => cmds.scope({ move m => Msg.Multi { msg: move m } }) { mut c => gallery.board.on(mut s.multi, inner, mut c) }
+        .Long(inner) => cmds.scope({ move m => Msg.Long { msg: move m } }) { mut c => gallery.board.on(mut s.long, inner, mut c) }
+        .Flash(inner) => cmds.scope({ move m => Msg.Flash { msg: move m } }) { mut c => gallery.list.on(mut s.flash, inner, mut c) }
+        .NestedDrags(inner) => cmds.scope({ move m => Msg.NestedDrags { msg: move m } }) { mut c => gallery.nested_drags.on(mut s.nested_drags, inner, mut c) }
+        .NestedTargets(inner) => cmds.scope({ move m => Msg.NestedTargets { msg: move m } }) { mut c => gallery.nested_targets.on(mut s.nested_targets, inner, mut c) }
+        .Teams(inner) => cmds.scope({ move m => Msg.Teams { msg: move m } }) { mut c => gallery.teams.on(mut s.teams, inner, mut c) }
+        .Fruit(inner) => cmds.scope({ move m => Msg.Fruit { msg: move m } }) { mut c => gallery.rows.on(mut s.fruit, inner, mut c) }
+        .Fields(inner) => cmds.scope({ move m => Msg.Fields { msg: move m } }) { mut c => gallery.rows.on(mut s.fields, inner, mut c) }
+        .Tasks(inner) => cmds.scope({ move m => Msg.Tasks { msg: move m } }) { mut c => gallery.rows.on(mut s.tasks, inner, mut c) }
+        .Backlog(inner) => cmds.scope({ move m => Msg.Backlog { msg: move m } }) { mut c => gallery.rows.on(mut s.backlog, inner, mut c) }
+        .Compare(inner) => cmds.scope({ move m => Msg.Compare { msg: move m } }) { mut c => gallery.rows.on(mut s.compare, inner, mut c) }
         .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
     }
 }
@@ -165,6 +209,17 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             .Tutorial => v.scope("layer", { move m: gallery.tutorial.Msg => Msg.Tutorial { msg: move m } }) { mut v => gallery.tutorial.layer(s.tutorial, mut v) }
             .Handles => v.scope("layer", { move m: gallery.guidelines.Msg => Msg.Handles { msg: move m } }) { mut v => gallery.guidelines.layer(s.handles, mut v) }
             .Menus => v.scope("layer", { move m: gallery.guidelines.Msg => Msg.Menus { msg: move m } }) { mut v => gallery.guidelines.layer(s.menus, mut v) }
+            .Multi => v.scope("layer", { move m: gallery.board.Msg => Msg.Multi { msg: move m } }) { mut v => gallery.board.layer(s.multi, mut v) }
+            .Long => v.scope("layer", { move m: gallery.board.Msg => Msg.Long { msg: move m } }) { mut v => gallery.board.layer(s.long, mut v) }
+            .Flash => v.scope("layer", { move m: gallery.list.Msg => Msg.Flash { msg: move m } }) { mut v => gallery.list.layer(s.flash, mut v) }
+            .NestedDrags => v.scope("layer", { move m: gallery.nested_drags.Msg => Msg.NestedDrags { msg: move m } }) { mut v => gallery.nested_drags.layer(s.nested_drags, mut v) }
+            .NestedTargets => v.scope("layer", { move m: gallery.nested_targets.Msg => Msg.NestedTargets { msg: move m } }) { mut v => gallery.nested_targets.layer(s.nested_targets, mut v) }
+            .Teams => v.scope("layer", { move m: gallery.teams.Msg => Msg.Teams { msg: move m } }) { mut v => gallery.teams.layer(s.teams, mut v) }
+            .Fruit => v.scope("layer", { move m: gallery.rows.Msg => Msg.Fruit { msg: move m } }) { mut v => gallery.rows.layer(s.fruit, mut v) }
+            .Fields => v.scope("layer", { move m: gallery.rows.Msg => Msg.Fields { msg: move m } }) { mut v => gallery.rows.layer(s.fields, mut v) }
+            .Tasks => v.scope("layer", { move m: gallery.rows.Msg => Msg.Tasks { msg: move m } }) { mut v => gallery.rows.layer(s.tasks, mut v) }
+            .Backlog => v.scope("layer", { move m: gallery.rows.Msg => Msg.Backlog { msg: move m } }) { mut v => gallery.rows.layer(s.backlog, mut v) }
+            .Compare => v.scope("layer", { move m: gallery.rows.Msg => Msg.Compare { msg: move m } }) { mut v => gallery.rows.layer(s.compare, mut v) }
             .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
             .Missing => {}
         }
@@ -239,6 +294,17 @@ priv fn example(mut v: ui.View<Msg>, s: State) {
         .Tutorial => v.scope("scope", { move m: gallery.tutorial.Msg => Msg.Tutorial { msg: move m } }) { mut v => gallery.tutorial.draw(s.tutorial, mut v) }
         .Handles => v.scope("scope", { move m: gallery.guidelines.Msg => Msg.Handles { msg: move m } }) { mut v => gallery.guidelines.draw(s.handles, mut v) }
         .Menus => v.scope("scope", { move m: gallery.guidelines.Msg => Msg.Menus { msg: move m } }) { mut v => gallery.guidelines.draw(s.menus, mut v) }
+        .Multi => v.scope("scope", { move m: gallery.board.Msg => Msg.Multi { msg: move m } }) { mut v => gallery.board.draw(s.multi, mut v) }
+        .Long => v.scope("scope", { move m: gallery.board.Msg => Msg.Long { msg: move m } }) { mut v => gallery.board.draw(s.long, mut v) }
+        .Flash => v.scope("scope", { move m: gallery.list.Msg => Msg.Flash { msg: move m } }) { mut v => gallery.list.draw(s.flash, mut v) }
+        .NestedDrags => v.scope("scope", { move m: gallery.nested_drags.Msg => Msg.NestedDrags { msg: move m } }) { mut v => gallery.nested_drags.draw(s.nested_drags, mut v) }
+        .NestedTargets => v.scope("scope", { move m: gallery.nested_targets.Msg => Msg.NestedTargets { msg: move m } }) { mut v => gallery.nested_targets.draw(s.nested_targets, mut v) }
+        .Teams => v.scope("scope", { move m: gallery.teams.Msg => Msg.Teams { msg: move m } }) { mut v => gallery.teams.draw(s.teams, mut v) }
+        .Fruit => v.scope("scope", { move m: gallery.rows.Msg => Msg.Fruit { msg: move m } }) { mut v => gallery.rows.draw(s.fruit, mut v) }
+        .Fields => v.scope("scope", { move m: gallery.rows.Msg => Msg.Fields { msg: move m } }) { mut v => gallery.rows.draw(s.fields, mut v) }
+        .Tasks => v.scope("scope", { move m: gallery.rows.Msg => Msg.Tasks { msg: move m } }) { mut v => gallery.rows.draw(s.tasks, mut v) }
+        .Backlog => v.scope("scope", { move m: gallery.rows.Msg => Msg.Backlog { msg: move m } }) { mut v => gallery.rows.draw(s.backlog, mut v) }
+        .Compare => v.scope("scope", { move m: gallery.rows.Msg => Msg.Compare { msg: move m } }) { mut v => gallery.rows.draw(s.compare, mut v) }
         .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
         .Missing => {}
     }
@@ -316,6 +382,67 @@ pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg>
             let zones = gallery.guidelines.zones(s.menus)
             let .Some(signal) = s.menus.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
             .Some(.Menus { msg: .Drag { signal } })
+        }
+        .Multi => {
+            let zones = gallery.board.zones(s.multi)
+            let signal = s.multi.drag.sync_window(mut r, ui.app.MAIN, zones)
+            if s.multi.drag.has_moved() { r.invalidate(ui.app.MAIN); r.wake_now() }
+            let .Some(signal) = signal else { return .None }
+            .Some(.Multi { msg: .Drag { signal } })
+        }
+        .Long => {
+            let zones = gallery.board.zones(s.long)
+            let signal = s.long.drag.sync_window(mut r, ui.app.MAIN, zones)
+            if s.long.drag.has_moved() { r.invalidate(ui.app.MAIN); r.wake_now() }
+            let .Some(signal) = signal else { return .None }
+            .Some(.Long { msg: .Drag { signal } })
+        }
+        .Flash => {
+            let zones = gallery.list.zones(s.flash)
+            let signal = s.flash.drag.sync_window(mut r, ui.app.MAIN, zones)
+            if gallery.list.tick(mut s.flash, r.now_ns()) { r.invalidate(ui.app.MAIN); r.wake_now() }
+            let .Some(signal) = signal else { return .None }
+            .Some(.Flash { msg: .Drag { signal } })
+        }
+        .NestedDrags => {
+            let zones = gallery.nested_drags.zones(s.nested_drags)
+            let .Some(signal) = s.nested_drags.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.NestedDrags { msg: .Drag { signal } })
+        }
+        .NestedTargets => {
+            let zones = gallery.nested_targets.zones(s.nested_targets)
+            let .Some(signal) = s.nested_targets.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.NestedTargets { msg: .Drag { signal } })
+        }
+        .Teams => {
+            let zones = gallery.teams.zones(s.teams)
+            let .Some(signal) = s.teams.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Teams { msg: .Drag { signal } })
+        }
+        .Fruit => {
+            let zones = gallery.rows.zones(s.fruit)
+            let .Some(signal) = s.fruit.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Fruit { msg: .Drag { signal } })
+        }
+        .Fields => {
+            let zones = gallery.rows.zones(s.fields)
+            let .Some(signal) = s.fields.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Fields { msg: .Drag { signal } })
+        }
+        .Tasks => {
+            let zones = gallery.rows.zones(s.tasks)
+            let .Some(signal) = s.tasks.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Tasks { msg: .Drag { signal } })
+        }
+        .Backlog => {
+            let zones = gallery.rows.zones(s.backlog)
+            let .Some(signal) = s.backlog.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Backlog { msg: .Drag { signal } })
+        }
+        .Compare => {
+            let zones = gallery.rows.zones(s.compare)
+            let .Some(signal) = s.compare.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Compare { msg: .Drag { signal } })
         }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)

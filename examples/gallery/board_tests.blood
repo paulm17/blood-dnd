@@ -116,3 +116,68 @@ test "with shadows a card goes last in a column without a card under it, and a c
     t.send(.Up { x: to.0, y: to.1 })
     assert [c.id for c in t.app.s.shadows.columns] == [1, 2, 0]
 }
+
+priv fn selection(t: gallery.bench_tests.Bench) -> Vec<u64> { t.app.s.multi.selected.clone() }
+
+/// The tests' clicks can't hold Command or Shift, so only plain ones are real.
+priv fn click(mut t: gallery.bench_tests.Bench, column: u64, card: u64, mods: dnd.Mods) {
+    if mods.meta || mods.shift { gallery.board.select(mut t.app.s.multi, card, mods); return }
+    t.drag([at(t, column, card, 0.5)])
+}
+
+test "clicks select cards as in Finder" {
+    let t = gallery.bench_tests.Bench.open(.Multi)
+    let (none, command, shift) = (dnd.Mods {}, dnd.Mods { meta: true }, dnd.Mods { shift: true })
+    click(mut t, 0, 2, none)
+    assert selection(t) == [2]
+    click(mut t, 0, 5, shift)
+    assert selection(t) == [2, 3, 4, 5]
+    click(mut t, 0, 4, command)
+    click(mut t, 1, 11, command)
+    assert selection(t) == [2, 3, 5, 11]
+    // Backwards from the last one.
+    click(mut t, 1, 13, none)
+    click(mut t, 1, 11, shift)
+    assert selection(t) == [13, 12, 11]
+    // In another column it starts from the top.
+    click(mut t, 0, 2, shift)
+    assert selection(t) == [1, 2]
+    click(mut t, 0, 2, none)
+    click(mut t, 0, 2, none)
+    let left = selection(t)
+    assert left.is_empty()
+}
+
+test "selected cards move together, and a card that isn't selected moves alone" {
+    let t = gallery.bench_tests.Bench.open(.Multi)
+    click(mut t, 0, 1, dnd.Mods {})
+    click(mut t, 0, 3, dnd.Mods { meta: true })
+    click(mut t, 1, 12, dnd.Mods { meta: true })
+    // By 3, to after 11.
+    t.drag([at(t, 0, 3, 0.5), at(t, 1, 11, 0.9)])
+    assert t.app.s.multi.columns[0].cards == [2, 4, 5, 6, 7, 8, 9, 10]
+    assert t.app.s.multi.columns[1].cards[0..5] == [11, 3, 1, 12, 13]
+    let still = selection(t)
+    assert still == [3, 1, 12]
+    t.drag([at(t, 0, 4, 0.5), at(t, 0, 2, 0.1)])
+    assert t.app.s.multi.columns[0].cards[0..3] == [4, 2, 5]
+    let left = selection(t)
+    assert left.is_empty()
+}
+
+test "selected cards land where the line is, also when it is at one of them" {
+    let t = gallery.bench_tests.Bench.open(.Multi)
+    click(mut t, 0, 2, dnd.Mods {})
+    click(mut t, 0, 4, dnd.Mods { meta: true })
+    t.drag([at(t, 0, 2, 0.5), at(t, 0, 4, 0.9)])
+    assert t.app.s.multi.columns[0].cards[0..5] == [1, 3, 2, 4, 5]
+}
+
+test "a long column scrolls while a card is held below it" {
+    let t = gallery.bench_tests.Bench.open(.Long)
+    let (x, y) = at(t, 0, 2, 0.5)
+    t.hold([(x, y), (x, 755.0)])
+    let now: u64 = 1_000_000_000
+    for _ in 0..60 { let _ = t.app.s.long.drag.auto_scroll(mut t.w, now); now += 16_000_000 }
+    assert t.w.scroll_of(gallery.board.list_id(0)) > 100.0
+}
