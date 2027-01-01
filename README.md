@@ -39,6 +39,8 @@ blood run files.main
 - A zone comes after the one it is inside in the list of zones.
 - A dragged node has to stay in the view. If it goes away, the drag is cancelled.
 - A zone with `clips` is a `scroll` node, and scrolls by itself when something is dragged near its top or bottom.
+- To drag something by a part of it, call `dnd.ui.drag_handle` on that part. `Controller.is_click` tells a click on it
+  from a drag, for a button that is also a handle.
 - Alt and an arrow key on a focused draggable sends a signal whose `step()` is a direction. What it moves is up to you.
 - `Controller.announce` has the screen reader say something, such as where an item went.
 - `dnd.closest_edge`, `dnd.landing_index` and `dnd.reorder` are for lists, and `dnd.tree_move` for trees.

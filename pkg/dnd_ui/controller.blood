@@ -16,6 +16,8 @@ pub enum Gesture {
     Cancel
     /// Alt and an arrow key were pressed on the node, to move it without a mouse. See `Signal.step`.
     Step { towards: dnd.Edge }
+    /// Enter or Space was pressed on the node. See `Controller.is_click`.
+    Click
     /// Something from outside the app is held over the window. The first one starts the drag.
     Hover
 }
@@ -27,6 +29,8 @@ pub struct Signal<S> {
     /// The node that was pressed.
     pub id: ui.Id
     pub source: S
+    /// What is dragged by it, if that is another node. See `drag_handle`.
+    pub whole: ui.Id = ui.NO_KEY
     /// In window coordinates.
     pub input: dnd.Input
     /// Where the node is.
@@ -112,7 +116,13 @@ pub fn key_of(id: ui.Id) -> u64 { id.bits }
 ///
 /// Keep the node in the view while it is dragged: if it goes away, the drag is cancelled.
 pub fn draggable<Msg, S: std.Clone, T>(mut v: ui.View<Msg>, c: Controller<S, T>, source: S, send: (Signal<S>) -> Msg) {
-    let id = v.last_id()
+    drag_handle(mut v, c, source, closed_id(v), send)
+}
+
+/// As `draggable`, for a part that something else is dragged by. `whole` is the node that is dragged,
+/// whose size and place the preview gets. It has to be one of the zones.
+pub fn drag_handle<Msg, S: std.Clone, T>(mut v: ui.View<Msg>, c: Controller<S, T>, source: S, whole: ui.Id, send: (Signal<S>) -> Msg) {
+    let id = closed_id(v)
     let held = match c.press { .Some(p) => p.id == id, .None => false }
     let busy = c.press.is_some()
     v.on_input { move ev =>
@@ -123,13 +133,25 @@ pub fn draggable<Msg, S: std.Clone, T>(mut v: ui.View<Msg>, c: Controller<S, T>,
             .Cancel if held => .Some(.Cancel)
             .Key { key: .Escape, .. } if held => .Some(.Cancel)
             .Key { key, .. } if !busy && ev.mods == ui.Mods { opt: true } => step_of(key)
+            .Key { key: .Enter, repeat: false } if !busy => .Some(.Click)
+            .Key { key: .Space, repeat: false } if !busy => .Some(.Click)
             _ => .None
         }
         let .Some(gesture) = gesture else { return .Pass }
         // A key press has no position, and a cancel keeps the last one.
         let input = dnd.Input { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y, mods: dnd.ui.to_mods(ev.mods) }
-        .Send(send(Signal { gesture, id, source: source.clone(), input, rect: dnd.ui.to_rect(ev.rect) }))
+        .Send(send(Signal { gesture, id, source: source.clone(), whole, input, rect: dnd.ui.to_rect(ev.rect) }))
     }
+}
+
+/// The node that was just closed. `View.last_id` is the last one that was opened, so it may be inside it.
+priv fn closed_id<Msg>(v: ui.View<Msg>) -> ui.Id {
+    if v.decl.len() == 0 { return ui.Id.none() }
+    let depth = v.open.len()
+    let around = if depth > 0 { v.open[depth - 1] } else { ui.NO_NODE }
+    let at = v.decl.len() - 1
+    while v.decl.parent[at] != around && v.decl.parent[at] != ui.NO_NODE { at = v.decl.parent[at].to_u64() }
+    v.decl.id[at]
 }
 
 priv fn step_of(key: ui.KeyIn) -> Option<Gesture> {
@@ -140,6 +162,14 @@ priv fn step_of(key: ui.KeyIn) -> Option<Gesture> {
         .Right => .Some(.Step(.Right))
         _ => .None
     }
+}
+
+/// Whether a signal is a click on a node, or Enter or Space on it. A press that became a drag isn't
+/// one. Ask before passing the signal to `handle`.
+pub fn Controller.is_click<S, T>(c: Controller<S, T>, signal: Signal<S>) -> bool {
+    if signal.gesture == .Click { return true }
+    let .Some(press) = c.press else { return false }
+    signal.gesture == .Release && press.id == signal.id && !c.is_dragging()
 }
 
 /// Has the screen reader say something, such as where an item was moved to. `sync_window` passes it
@@ -156,11 +186,13 @@ pub fn Controller.handle<S: std.Clone + std.Storable, T: std.Clone + std.Storabl
 ) -> Vec<dnd.Event<S, T>> {
     if signal.gesture == .Press {
         let out = c.drag.cancel()
-        c.press = .Some(Press { id: signal.id, source: signal.source.clone(), input: signal.input, rect: signal.rect })
+        let rect = signal.rect
+        if signal.whole != signal.id { for z in c.zones { if z.key == signal.whole.bits { rect = z.rect } } }
+        c.press = .Some(Press { id: signal.id, source: signal.source.clone(), input: signal.input, rect })
         c.last = signal.input
         return out
     }
-    if signal.step().is_some() { return [] }
+    if signal.step().is_some() || signal.gesture == .Click { return [] }
     let out: Vec<dnd.Event<S, T>> = []
     if signal.gesture == .Hover && c.press.is_none() {
         c.press = .Some(Press { id: signal.id, source: signal.source.clone(), input: signal.input, rect: signal.rect })

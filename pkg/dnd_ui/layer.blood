@@ -58,6 +58,9 @@ pub struct Look {
     /// A ring at the start of each line.
     pub ring: bool = true
     pub border_radius: f32 = 3.0
+    /// Puts the preview this far right of and below the pointer, as wide as it needs to be. Without
+    /// this, it has the place and width of what was picked up.
+    pub away: Option<ui.Size> = .None
 }
 
 /// Draws the marks and the preview during a drag, and nothing otherwise.
@@ -73,15 +76,20 @@ pub fn layer<Msg, S, T>(mut v: ui.View<Msg>, c: Controller<S, T>, marks: [Mark],
     for m in marks {
         for p in paints_of(c.zones, m, look) { let _ = v.paint_rect(p) }
     }
-    if c.preview_rect() is .Some(at) { place(mut v, at, preview) }
+    if c.preview_rect() is .Some(at) {
+        match look.away {
+            .Some(by) => place(mut v, c.last.x + by.w, c.last.y + by.h, .Hug, preview)
+            .None => place(mut v, at.x, at.y, .Fixed(at.w), preview)
+        }
+    }
     v.end(move root)
 }
 
-priv fn place<Msg>(mut v: ui.View<Msg>, at: dnd.Rect, preview: (mut ui.View<Msg>) -> ()) {
-    v.spacer("left", .Fixed(std.num.max(at.x, 0.0)), .Fill)
-    let column = v.open_col("column", ui.Box { w: .Fixed(at.w) })
-    v.spacer("above", .Fill, .Fixed(std.num.max(at.y, 0.0)))
-    let body = v.open_col("preview", ui.Box {})
+priv fn place<Msg>(mut v: ui.View<Msg>, x: f32, y: f32, w: ui.Sizing, preview: (mut ui.View<Msg>) -> ()) {
+    v.spacer("left", .Fixed(std.num.max(x, 0.0)), .Fill)
+    let column = v.open_col("column", ui.Box { w })
+    v.spacer("above", .Fill, .Fixed(std.num.max(y, 0.0)))
+    let body = v.open_col("preview", ui.Box { w })
     preview(mut v)
     v.end(move body)
     v.end(move column)

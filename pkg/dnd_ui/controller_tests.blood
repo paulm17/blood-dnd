@@ -189,3 +189,61 @@ test "an announcement is given out once, and the last one wins" {
     c.announce("two")
     assert c.take_announcement() == .Some("two") && c.take_announcement().is_none()
 }
+
+/// A row as big as the window, which is a zone, with a 20 wide handle that has something in it.
+priv struct Row {
+    drag: dnd.ui.Controller<u64, u64> = dnd.ui.Controller.new<u64, u64>()
+    last: ui.Id = ui.Id.none()
+    clicks: u64 = 0
+}
+
+const ROW: ui.Id = ui.Id.root().child("row")
+
+impl ui.App<Msg> for Row {
+    fn draw(s: Row, mut v: ui.View<Msg>) {
+        v.row("row", ui.Box { h: .Fill }) { mut v =>
+            v.col("handle", ui.Box { w: .Fixed(20.0), h: .Fixed(40.0) }) { mut v => v.col("dot", ui.Box { w: .Fixed(5.0), h: .Fixed(5.0) }) { _v => } }
+            dnd.ui.drag_handle(mut v, s.drag, 7, ROW) { signal => .Drag { signal } }
+        }
+    }
+    fn on(mut s: Row, msg: Msg, mut _c: ui.Cmds<Msg>) {
+        if msg is .Drag(signal) { row_on(mut s, signal) }
+    }
+}
+
+priv fn row_on(mut s: Row, signal: dnd.ui.Signal<u64>) {
+    s.last = signal.id
+    if s.drag.is_click(signal) { s.clicks += 1 }
+    let _ = s.drag.handle(signal) { _zone, _at, _source => .None }
+}
+
+priv fn row_turn(mut w: ui.Scene<Msg>, mut app: Row) {
+    w.invalidate()
+    for _ in 0..2 {
+        let shell = ui.FakeShell {}
+        let _ = w.step(app, mut shell, ui.OutlineText {})
+    }
+    let _ = app.drag.sync(w, [dnd.ui.Zone { id: ROW, data: 1 }])
+}
+
+priv fn row_send(mut w: ui.Scene<Msg>, mut app: Row, what: ui.Input) {
+    w.input(mut app, what)
+    row_turn(mut w, mut app)
+}
+
+test "a handle drags the node it is for, and a click on it isn't a drag" {
+    let app = Row {}
+    let w = ui.Scene.open<Msg>(128, 200.0, 100.0)
+    row_turn(mut w, mut app)
+    let steps: [ui.Input; 4] = [.Move { x: 10.0, y: 20.0 }, .Down { x: 10.0, y: 20.0 }, .Move { x: 11.0, y: 20.0 }, .Up { x: 11.0, y: 20.0 }]
+    for i in 0..4 { row_send(mut w, mut app, steps[i].clone()) }
+    // The handle is the node, and not what is in it.
+    assert app.clicks == 1 && app.last == ROW.child("handle")
+    row_send(mut w, mut app, .Key { key: .Enter, mods: ui.Mods {} })
+    assert app.clicks == 2 && !app.drag.is_dragging()
+    for i in 1..3 { row_send(mut w, mut app, steps[i].clone()) }
+    row_send(mut w, mut app, .Move { x: 30.0, y: 20.0 })
+    assert app.drag.preview_rect() == .Some(dnd.Rect.new(20.0, 0.0, 200.0, 100.0))
+    row_send(mut w, mut app, .Up { x: 30.0, y: 20.0 })
+    assert app.clicks == 2
+}
