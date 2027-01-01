@@ -1,0 +1,440 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples (tree.vr.ap.tsx, tree-legacy.tsx,
+// data/tree.ts, data/tree-legacy.ts, pieces/tree and pieces/tree-legacy) and
+// packages/react-drop-indicator/src/group.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. Items are kept in one list with their levels. Alt and an
+// arrow key moves the focused item too.
+
+/// A tree whose items are dragged next to and into each other, in two kinds: the new one shows the
+/// group that an item would be in, and the legacy one has the left edge to drag items out of groups.
+namespace gallery.tree
+
+pub struct Item {
+    pub id: u64
+    pub name: str
+    /// How deep it is. What is in an item comes right after it, and is deeper.
+    pub level: u64 = 0
+    /// Shows what is in it.
+    pub open: bool = false
+    /// Nothing can go in it.
+    pub draft: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct Place {
+    pub item: u64
+    /// `.None` if dropping here does nothing.
+    pub how: Option<dnd.TreeMove> = .None
+    pub blocked: bool = false
+}
+
+/// What is chosen in the window for moving an item.
+@derive(Copy, Eq)
+pub struct Moving {
+    pub item: u64
+    /// `.None` is the root.
+    pub parent: Option<u64>
+    /// Index among what is in the parent.
+    pub position: u64 = 0
+    /// The list that is open: 0 for the parents, 1 for the positions.
+    pub choosing: Option<u64> = .None
+}
+
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, Place> = dnd.ui.Controller.new<u64, Place>()
+    pub items: Vec<Item> = first_items()
+    pub legacy: bool = false
+    /// The dragged item was open, and is again after the drag.
+    pub reopens: bool = false
+    /// The closed item under the pointer, which opens if the pointer stays. `turn` tells a later wait
+    /// for the same item from an earlier one.
+    pub waiting: Option<u64> = .None
+    pub turn: u64 = 0
+    pub menu: Option<gallery.Menu> = .None
+    pub moving: Option<Moving> = .None
+    pub lit: Option<u64> = .None
+}
+
+priv fn first_items() -> Vec<Item> {
+    [
+        Item { id: 1, name: "1", open: true }, Item { id: 2, name: "1.1", level: 1, open: true },
+        Item { id: 3, name: "1.1.1", level: 2 }, Item { id: 4, name: "1.1.2", level: 2, draft: true },
+        Item { id: 5, name: "1.2", level: 1 }, Item { id: 6, name: "2", open: true },
+        Item { id: 7, name: "2.1", level: 1, open: true }, Item { id: 8, name: "2.1.1", level: 2 },
+        Item { id: 9, name: "2.1.2", level: 2 },
+    ]
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<u64> }
+    /// The pointer may have stayed on a closed item long enough.
+    Expand { item: u64, turn: u64 }
+    Open { item: u64, button: ui.Id, at: dnd.Rect }
+    Menu { msg: gallery.MenuMsg }
+    Choose { list: u64 }
+    Parent { index: u64 }
+    Position { index: u64 }
+    Move
+    Close
+    Unlit
+}
+
+/// The legacy tree has room for its notes.
+fn width(s: State) -> f32 { if s.legacy { 344.0 } else { 264.0 } }
+const ROW: f32 = 36.0
+
+const LIST: ui.Id = gallery.EXAMPLE.child("tree").child("items")
+const DIALOG: ui.Id = ui.Id.root().child("window").child("layer").child("move").child("center").child("middle").child("panel")
+
+fn row_id(item: u64) -> ui.Id { LIST.index(item) }
+fn more_id(item: u64) -> ui.Id { row_id(item).child("body").child("more") }
+
+/// Points that each level is indented by.
+fn indent(s: State) -> f32 { if s.legacy { 32.0 } else { 20.0 } }
+
+/// Indices of the items that aren't in a closed one.
+fn shown(items: Vec<Item>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at: u64 = 0
+    while at < items.len() {
+        out.push(at)
+        at = if items[at].open { at + 1 } else { end_of(items, at) }
+    }
+    out
+}
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> {
+    [dnd.ui.Zone { id: row_id(s.items[i].id), data: Place { item: s.items[i].id } } for i in shown(s.items)]
+}
+
+fn find(items: Vec<Item>, id: u64) -> Option<u64> {
+    for i in 0..items.len() { if items[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The index after everything in an item.
+fn end_of(items: Vec<Item>, ix: u64) -> u64 {
+    let at = ix + 1
+    while at < items.len() && items[at].level > items[ix].level { at += 1 }
+    at
+}
+
+fn has_children(items: Vec<Item>, ix: u64) -> bool { end_of(items, ix) > ix + 1 }
+
+/// The item at a level that this one is in, or itself if it isn't deeper.
+fn around(items: Vec<Item>, ix: u64, level: u64) -> u64 {
+    let at = ix
+    while items[at].level > level { at -= 1 }
+    at
+}
+
+fn parent_of(items: Vec<Item>, ix: u64) -> Option<u64> { if items[ix].level == 0 { .None } else { .Some(around(items, ix, items[ix].level - 1)) } }
+
+/// Indices of what is directly in an item, or at the root.
+fn children(items: Vec<Item>, parent: Option<u64>) -> Vec<u64> { [i for i in 0..items.len() if parent_of(items, i) == parent] }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Drag(signal) => on_drag(mut s, signal, mut cmds)
+        .Expand { item, turn } => {
+            if s.waiting != .Some(item) || s.turn != turn { return }
+            s.waiting = .None
+            set_open(mut s, item, true)
+        }
+        .Open { item, button, at } => s.menu = gallery.open_menu(mut cmds, menu_items(), item, button, at)
+        .Menu(what) => {
+            let .Some((item, _)) = gallery.menu_on(mut s.menu, what, mut cmds, { msg => Msg.Menu { msg } }) else { return }
+            let .Some(ix) = find(s.items, item) else { return }
+            let parent: Option<u64> = match parent_of(s.items, ix) { .Some(p) => .Some(s.items[p].id), .None => .None }
+            s.moving = .Some(Moving { item, parent })
+            cmds.after(std.time.millis(60), .Menu { msg: .Back { button: DIALOG.child("parent").child("trigger").child("action") } })
+        }
+        .Choose(list) => if s.moving is .Some(m) { s.moving = .Some(Moving { choosing: if m.choosing == .Some(list) { .None } else { .Some(list) }, ..m }) }
+        .Parent(index) => if s.moving is .Some(m) {
+            let ids = parents(s, m.item)
+            s.moving = .Some(Moving { item: m.item, parent: if index == 0 { .None } else { .Some(ids[index - 1]) } })
+        }
+        .Position(index) => if s.moving is .Some(m) { s.moving = .Some(Moving { position: index, choosing: .None, ..m }) }
+        .Move => if s.moving is .Some(m) {
+            move_in(mut s, m, mut cmds)
+            close(mut s, m.item, mut cmds)
+        }
+        .Close => if s.moving is .Some(m) { close(mut s, m.item, mut cmds) }
+        .Unlit => s.lit = .None
+    }
+}
+
+priv fn menu_items() -> Vec<gallery.MenuItem> { [gallery.MenuItem { label: "Move" }] }
+
+/// Closes the window for moving an item, and gives the focus back to the item's button.
+priv fn close(mut s: State, item: u64, mut cmds: ui.Cmds<Msg>) {
+    s.moving = .None
+    cmds.after(std.time.millis(30), .Menu { msg: .Back { button: more_id(item) } })
+}
+
+/// What an item can go in: all but itself, what is in it, and drafts.
+fn parents(s: State, item: u64) -> Vec<u64> {
+    let ix = find(s.items, item) ?? 0
+    let end = end_of(s.items, ix)
+    [s.items[i].id for i in 0..s.items.len() if (i < ix || i >= end) && !s.items[i].draft]
+}
+
+/// What is in the chosen parent, without the item itself.
+priv fn siblings(s: State, m: Moving) -> Vec<u64> {
+    let parent: Option<u64> = match m.parent { .Some(id) => find(s.items, id), .None => .None }
+    [s.items[i].id for i in children(s.items, parent) if s.items[i].id != m.item]
+}
+
+priv fn move_in(mut s: State, m: Moving, mut cmds: ui.Cmds<Msg>) {
+    let others = siblings(s, m)
+    let to = if m.position < others.len() { Place { item: others[m.position], how: .Some(.Above) } }
+        else if others.len() > 0 { Place { item: others[others.len() - 1], how: .Some(.Below) } }
+        else if m.parent is .Some(parent) { Place { item: parent, how: .Some(.Child) } } else { return }
+    move_item(mut s, m.item, to, mut cmds)
+    let .Some(ix) = find(s.items, m.item) else { return }
+    let parent = match m.parent { .Some(id) => "Item ${s.items[find(s.items, id) ?? 0].name}", .None => "the root" }
+    s.drag.announce("You've moved Item ${s.items[ix].name} to position ${m.position + 1} in $parent.")
+}
+
+priv fn set_open(mut s: State, item: u64, open: bool) { if find(s.items, item) is .Some(ix) { s.items[ix].open = open } }
+
+priv fn on_drag(mut s: State, signal: dnd.ui.Signal<u64>, mut cmds: ui.Cmds<Msg>) {
+    let id = signal.source
+    let .Some(from) = find(s.items, id) else { return }
+    if signal.step() is .Some(towards) {
+        if beside(s.items, from, towards) is .Some(to) { move_item(mut s, id, to, mut cmds) }
+        return
+    }
+    if s.drag.is_click(signal) { let open = s.items[from].open; set_open(mut s, id, !open) }
+    let (items, legacy, step) = (s.items.clone(), s.legacy, indent(s))
+    let events = s.drag.handle(signal) { zone, at, source =>
+        let .Some(ix) = find(items, zone.data.item) else { return .None }
+        let place = if legacy { legacy_place(items, ix, source, tree_item(items, ix, zone.rect, step), at) } else { new_place(items, ix, source, zone.rect, at) }
+        .Some(dnd.Offer { data: place, sticky: legacy })
+    }
+    for e in events {
+        if e.kind == .Start && s.items[from].open && has_children(s.items, from) { s.reopens = true; set_open(mut s, id, false) }
+        if e.kind != .Drop { continue }
+        if s.reopens { s.reopens = false; set_open(mut s, id, true) }
+        let .Some(target) = e.current.innermost() else { continue }
+        if !target.data.blocked { move_item(mut s, id, target.data, mut cmds) }
+    }
+    wait(mut s, mut cmds)
+}
+
+/// Starts to wait on a closed item that the dragged one would go in, or stops waiting.
+priv fn wait(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let on: Option<u64> = .None
+    if s.drag.location() is .Some(at) && at.innermost() is .Some(target) && target.data.how == .Some(.Child) && !target.data.blocked {
+        if find(s.items, target.data.item) is .Some(ix) { if !s.items[ix].open && has_children(s.items, ix) { on = .Some(target.data.item) } }
+    }
+    if on == s.waiting { return }
+    s.waiting = on
+    s.turn += 1
+    if on is .Some(item) { cmds.after(std.time.millis(500), .Expand { item, turn: s.turn }) }
+}
+
+priv fn new_place(items: Vec<Item>, ix: u64, source: u64, rect: dnd.Rect, at: dnd.Input) -> Place {
+    let item = items[ix].id
+    if item == source { return Place { item } }
+    let ops = if items[ix].draft { dnd.Operations { combine: .Blocked } } else {
+        dnd.Operations { combine: .Yes, before: .Yes, after: if items[ix].open && has_children(items, ix) { .No } else { .Yes } }
+    }
+    let .Some(i) = dnd.list_instruction(rect, at, ops) else { return Place { item } }
+    Place { item, blocked: i.blocked, how: .Some(match i.operation { .Before => .Above, .After => .Below, .Combine => .Child }) }
+}
+
+priv fn legacy_place(items: Vec<Item>, ix: u64, source: u64, item: dnd.TreeItem, at: dnd.Input) -> Place {
+    let id = items[ix].id
+    let how = dnd.tree_move(item, at)
+    // An item can only go out of the groups that it is in itself.
+    let out = match how { .Reparent(_) => true, _ => false }
+    if id == source && !out { return Place { item: id } }
+    Place { item: id, how: .Some(how), blocked: items[ix].draft && how == .Child }
+}
+
+priv fn tree_item(items: Vec<Item>, ix: u64, rect: dnd.Rect, step: f32) -> dnd.TreeItem {
+    dnd.TreeItem { rect, level: items[ix].level, indent: step, mode: mode(items, ix) }
+}
+
+fn mode(items: Vec<Item>, ix: u64) -> dnd.TreeMode {
+    let end = end_of(items, ix)
+    if items[ix].open && end > ix + 1 { .Expanded } else if end == items.len() || items[end].level < items[ix].level { .LastInGroup } else { .Standard }
+}
+
+/// Where the keyboard moves an item: up and down past the ones beside it, right into the one before it,
+/// and left out of its group.
+priv fn beside(items: Vec<Item>, ix: u64, towards: dnd.Edge) -> Option<Place> {
+    let parent = parent_of(items, ix)
+    if towards == .Left {
+        let .Some(p) = parent else { return .None }
+        return .Some(Place { item: items[p].id, how: .Some(.Below) })
+    }
+    let group = children(items, parent)
+    let at: u64 = 0
+    while group[at] != ix { at += 1 }
+    if towards == .Bottom { return if at + 1 < group.len() { .Some(Place { item: items[group[at + 1]].id, how: .Some(.Below) }) } else { .None } }
+    if at == 0 { return .None }
+    let before = items[group[at - 1]]
+    if towards == .Top { return .Some(Place { item: before.id, how: .Some(.Above) }) }
+    if before.draft { .None } else { .Some(Place { item: before.id, how: .Some(.Child) }) }
+}
+
+/// Moves an item and everything in it, and opens what it goes in.
+priv fn move_item(mut s: State, id: u64, to: Place, mut cmds: ui.Cmds<Msg>) {
+    let .Some(how) = to.how else { return }
+    let .Some(from) = find(s.items, id) else { return }
+    let .Some(target) = find(s.items, to.item) else { return }
+    // Out of a group means after the whole group.
+    let (beside, how): (u64, dnd.TreeMove) = match how { .Reparent(level) => (around(s.items, target, level), .Below), _ => (target, how) }
+    let end = end_of(s.items, from)
+    if beside >= from && beside < end { return }
+    let anchor = s.items[beside].id
+    let moved = s.items.slice(from, end)
+    let rest = s.items.slice(0, from)
+    for i in end..s.items.len() { rest.push(s.items[i].clone()) }
+    let .Some(ix) = find(rest, anchor) else { return }
+    if how == .Child { rest[ix].open = true }
+    let level = rest[ix].level + if how == .Child { 1 } else { 0 }
+    let at = match how { .Above => ix, .Child => ix + 1, _ => end_of(rest, ix) }
+    let was = moved[0].level
+    let out = rest.slice(0, at)
+    for m in moved { out.push(Item { level: m.level - was + level, ..m.clone() }) }
+    for i in at..rest.len() { out.push(rest[i].clone()) }
+    s.items = move out
+    s.lit = .Some(id)
+    cmds.after(gallery.flash_time(), .Unlit)
+    let now = find(s.items, id) ?? 0
+    s.drag.announce("Item ${s.items[now].name}, level ${level + 1}, row ${now + 1} of ${s.items.len()}")
+}
+
+priv fn target(s: State) -> Option<(u64, Place)> {
+    let at = s.drag.location()?
+    let t = at.innermost()?
+    .Some((t.key, t.data))
+}
+
+pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
+    let .Some((key, place)) = target(s) else { return [] }
+    let .Some(how) = place.how else { return [] }
+    let .Some(ix) = find(s.items, place.item) else { return [] }
+    let item = tree_item(s.items, ix, dnd.Rect.new(0.0, 0.0, 0.0, 0.0), indent(s))
+    [dnd.ui.Mark.from_tree_move(key, item, how, place.blocked)]
+}
+
+/// The group that the pointer is in: its level, and its first and last rows plus one.
+fn group(s: State) -> Option<(u64, u64, u64)> {
+    if s.legacy { return .None }
+    let (_, place) = target(s)?
+    let ix = find(s.items, place.item)?
+    let (first, end): (u64, u64) = match parent_of(s.items, ix) { .Some(p) => (p + 1, end_of(s.items, p)), .None => (0, s.items.len()) }
+    let (top, count): (u64, u64) = (0, 0)
+    for i in shown(s.items) { if i < first { top += 1 } else if i < end { count += 1 } }
+    .Some((s.items[ix].level, top, top + count))
+}
+
+/// The item that the dragged one would be in, for the legacy tree to light up.
+fn lit_parent(s: State) -> Option<u64> {
+    if !s.legacy { return .None }
+    let (_, place) = target(s)?
+    let ix = find(s.items, place.item)?
+    let level = match place.how? { .Reparent(level) => level, _ => s.items[ix].level }
+    if level == 0 { return .None }
+    .Some(s.items[around(s.items, ix, level - 1)].id)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let back = v.style(ui.Style { bg: .Some(gallery.sunken()), pad: ui.Insets.all(8.0) })
+    v.col("tree", ui.Box { w: .Fixed(width(s) + 16.0), h: .Hug, style: back }) { mut v =>
+        v.col("items", ui.Box { h: .Hug }) { mut v =>
+            if group(s) is .Some((level, top, end)) {
+                let left = level.to_f32() * indent(s) - 6.0
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: ui.Rect.new(left, top.to_f32() * ROW - 6.0, width(s) - left + 6.0, (end - top).to_f32() * ROW + 12.0)
+                    fill: gallery.selected(), radius: 2.0, border_w: 2.0, border_color: gallery.brand()
+                })
+            }
+            let parent = lit_parent(s)
+            for i in shown(s.items) { row(mut v, s, i, parent == .Some(s.items[i].id)) }
+        }
+    }
+}
+
+priv fn row(mut v: ui.View<Msg>, s: State, ix: u64, is_parent: bool) {
+    let item = s.items[ix]
+    let id = item.id
+    let box = v.open_row_ix(id, ui.Box { h: .Fixed(ROW) })
+    v.spacer("indent", .Fixed(item.level.to_f32() * indent(s)), .Fill)
+    v.row("body", body_box(mut v, s, ix, is_parent)) { mut v =>
+        let ink = gallery.ink_style(mut v)
+        if has_children(s.items, ix) {
+            v.system_symbol("arrow", if item.open { "chevron.down" } else { "chevron.right" }, 24.0, 10.0, ui.FACE_MEDIUM, .Color { color: gallery.faint_ink() })
+        } else {
+            v.row("leaf", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
+                let dot = v.style(ui.Style { bg: .Some(gallery.faint_ink()), radius: 2.0 })
+                v.rect("dot", ui.Box { w: .Fixed(4.0), h: .Fixed(4.0), style: dot })
+            }
+        }
+        v.text_box("name", "Item ${item.name}", .Fill, .Hug, ink)
+        let small = v.style(ui.Style { color: .Some(gallery.faint_ink()), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+        if item.draft { v.text("draft", "Draft", small) }
+        if s.legacy { v.text("mode", match mode(s.items, ix) { .Standard => "(standard)", .Expanded => "(expanded)", .LastInGroup => "(last-in-group)" }, small) }
+        gallery.more_button(mut v, "Actions for Item ${item.name}", false) { button, at => .Open { item: id, button, at } }
+    }
+    v.end(move box)
+    let open = has_children(s.items, ix) && item.open
+    v.describe(ui.SELECTABLE | if open { ui.EXPANDED } else { 0 }, "Item ${item.name}, level ${item.level + 1}")
+    dnd.ui.draggable(mut v, s.drag, id) { signal => .Drag { signal } }
+}
+
+priv fn body_box(mut v: ui.View<Msg>, s: State, ix: u64, is_parent: bool) -> ui.Box {
+    let id = s.items[ix].id
+    let none = ui.Color.with_alpha(gallery.white(), 0.0)
+    let back = gallery.flash(mut v, none, s.lit == .Some(id))
+    let style = v.style(ui.Style {
+        bg: .Some(if is_parent { ui.Color.from_rgb(0xCCE0FF, 1.0) } else { back })
+        hover_bg: if s.drag.is_dragging() { .None } else { .Some(gallery.hover()) }
+        radius: 3.0, pad: ui.Insets.xy(8.0, 0.0), opacity: if s.drag.source() == .Some(id) { 0.4 } else { 1.0 }
+    })
+    ui.Box { h: .Fill, gap: 4.0, align: .Center, style }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    let look = dnd.ui.Look { away: .Some(ui.Size { w: 16.0, h: 8.0 }), ..gallery.drop_look() }
+    dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(gallery.white()), radius: 3.0, pad: ui.Insets.all(8.0), shadow_blur: 8.0, shadow_dy: 3.0, shadow_alpha: 0.25 })
+        let text = gallery.ink_style(mut v)
+        v.row("chip", ui.Box { w: .Hug, style }) { mut v =>
+            if s.drag.source() is .Some(id) && find(s.items, id) is .Some(ix) { v.text("name", "Item ${s.items[ix].name}", text) }
+        }
+    }
+    if s.menu is .Some(m) { gallery.menu(mut v, m, menu_items()) { msg => .Menu { msg } } }
+    if s.moving is .Some(m) { move_window(mut v, s, m) }
+}
+
+priv fn move_window(mut v: ui.View<Msg>, s: State, m: Moving) {
+    let ids = parents(s, m.item)
+    let names: Vec<str> = ["No parent"]
+    for id in ids { names.push("Item ${s.items[find(s.items, id) ?? 0].name}") }
+    let parent: u64 = 0
+    for i in 0..ids.len() { if m.parent == .Some(ids[i]) { parent = i + 1 } }
+    let places = ["${i + 1}" for i in 0..=siblings(s, m).len()]
+    ui.kit.dialog(mut v, "move", true, "Move", .Light, .Close) { mut v =>
+        let label = v.style(ui.Style { color: .Some(gallery.faint_ink()), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+        v.text("parent label", "Parent", label)
+        ui.kit.select(mut v, "parent", "", names, .Some(parent), m.choosing == .Some(0), .Light, .Choose { list: 0 }) { index => .Parent { index } }
+        v.text("position label", "Position", label)
+        ui.kit.select(mut v, "position", "", places, .Some(m.position), m.choosing == .Some(1), .Light, .Choose { list: 1 }) { index => .Position { index } }
+        v.row("buttons", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+            v.spacer("space", .Fill, .Fixed(1.0))
+            ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { kind: .Ghost }, .Light, .Close)
+            // The kit's own main button is red.
+            let blue = v.style(ui.Style {
+                bg: .Some(gallery.brand()), hover_bg: .Some(ui.Color.from_rgb(0x0055CC, 1.0)), color: .Some(gallery.white())
+                font: ui.Font.sized(13.0, ui.FACE_MEDIUM), radius: 6.0, pad: ui.Insets.xy(12.0, 8.0)
+            })
+            v.button_box("ok", "Move", .Hug, .Fixed(32.0), blue, .Move)
+        }
+    }
+}

@@ -52,6 +52,16 @@ priv fn sync(mut s: gallery.State, scene: ui.Scene<gallery.Msg>) -> Option<galle
             let .Some(signal) = s.table.drag.sync(scene, zones) else { return .None }
             .Some(.Table { msg: .Drag { signal } })
         }
+        .Legacy => {
+            let zones = gallery.tree.zones(s.legacy)
+            let .Some(signal) = s.legacy.drag.sync(scene, zones) else { return .None }
+            .Some(.Legacy { msg: .Drag { signal } })
+        }
+        .Tree => {
+            let zones = gallery.tree.zones(s.tree)
+            let .Some(signal) = s.tree.drag.sync(scene, zones) else { return .None }
+            .Some(.Tree { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync(scene, zones) else { return .None }

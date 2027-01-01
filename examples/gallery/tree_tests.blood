@@ -1,0 +1,106 @@
+namespace gallery.tree_tests
+
+/// The items in order, with a dot for each level, and a plus if they are closed.
+priv fn shape(s: gallery.tree.State) -> str {
+    let out: Vec<str> = []
+    for i in 0..s.items.len() {
+        let dots = ""
+        for _ in 0..s.items[i].level { dots.push(">") }
+        let closed = !s.items[i].open && gallery.tree.has_children(s.items, i)
+        out.push("$dots${s.items[i].name}${if closed { "+" } else { "" }}")
+    }
+    std.text.join(out, " ")
+}
+
+const START: str = "1 >1.1 >>1.1.1 >>1.1.2 >1.2 2 >2.1 >>2.1.1 >>2.1.2"
+
+/// A point in an item's row, by its id.
+priv fn at(t: gallery.bench_tests.Bench, item: u64, x: f32, y: f32) -> (f32, f32) { t.part(gallery.tree.row_id(item), x, y) }
+
+test "an item goes before, after or into another" {
+    let t = gallery.bench_tests.Bench.open(.Tree)
+    assert shape(t.app.s.tree) == START
+    t.drag([at(t, 5, 0.5, 0.5), at(t, 3, 0.5, 0.1)])
+    assert shape(t.app.s.tree) == "1 >1.1 >>1.2 >>1.1.1 >>1.1.2 2 >2.1 >>2.1.1 >>2.1.2"
+    t.drag([at(t, 5, 0.5, 0.5), at(t, 8, 0.5, 0.5)])
+    assert shape(t.app.s.tree) == "1 >1.1 >>1.1.1 >>1.1.2 2 >2.1 >>2.1.1 >>>1.2 >>2.1.2"
+}
+
+test "an open item closes while it is dragged, and takes what is in it along" {
+    let t = gallery.bench_tests.Bench.open(.Tree)
+    t.hold([at(t, 2, 0.5, 0.5), at(t, 2, 0.5, 0.9)])
+    assert gallery.tree.shown(t.app.s.tree.items).len() == 7
+    let (x, y) = at(t, 7, 0.5, 0.1)
+    t.send(.Move { x, y })
+    t.send(.Up { x, y })
+    assert shape(t.app.s.tree) == "1 >1.2 2 >1.1 >>1.1.1 >>1.1.2 >2.1 >>2.1.1 >>2.1.2"
+}
+
+test "a draft takes nothing, and the group under the pointer is outlined" {
+    let t = gallery.bench_tests.Bench.open(.Tree)
+    let to = at(t, 4, 0.5, 0.5)
+    t.hold([at(t, 9, 0.5, 0.5), to])
+    assert gallery.tree.marks(t.app.s.tree)[0].blocked
+    assert gallery.tree.group(t.app.s.tree) == .Some((2, 2, 4))
+    t.send(.Up { x: to.0, y: to.1 })
+    assert shape(t.app.s.tree) == START
+}
+
+test "a click closes an item, and it opens when something is held over it" {
+    let t = gallery.bench_tests.Bench.open(.Tree)
+    t.drag([at(t, 1, 0.5, 0.5)])
+    assert shape(t.app.s.tree) == "1+ >1.1 >>1.1.1 >>1.1.2 >1.2 2 >2.1 >>2.1.1 >>2.1.2"
+    t.hold([at(t, 9, 0.5, 0.5), at(t, 1, 0.5, 0.5)])
+    assert shape(t.app.s.tree) == START
+    // A cancelled drag moves nothing.
+    t.send(.Key { key: .Escape })
+    assert shape(t.app.s.tree) == START && !t.app.s.tree.drag.is_dragging()
+}
+
+test "left of the last item of a group, the legacy tree moves out of the group" {
+    let t = gallery.bench_tests.Bench.open(.Legacy)
+    // To the root, which is after all of item 1 and not before 1.2.
+    t.drag([at(t, 9, 0.6, 0.5), at(t, 4, 0.05, 0.8)])
+    assert shape(t.app.s.legacy) == "1 >1.1 >>1.1.1 >>1.1.2 >1.2 2.1.2 2 >2.1 >>2.1.1"
+    // An item can leave its own group too, and the parent it would have lights up.
+    let to = at(t, 8, 0.15, 0.8)
+    t.hold([at(t, 8, 0.6, 0.5), to])
+    assert gallery.tree.lit_parent(t.app.s.legacy) == .Some(6)
+    t.send(.Up { x: to.0, y: to.1 })
+    assert shape(t.app.s.legacy) == "1 >1.1 >>1.1.1 >>1.1.2 >1.2 2.1.2 2 >2.1 >2.1.1"
+}
+
+test "the window moves an item to a parent and a position" {
+    let t = gallery.bench_tests.Bench.open(.Tree)
+    t.drag([t.middle(gallery.tree.more_id(3))])
+    t.drag([t.middle(gallery.menu_item_id(0))])
+    let .Some(m) = t.app.s.tree.moving else { assert false; return }
+    assert m == gallery.tree.Moving { item: 3, parent: .Some(2) }
+    let select = gallery.tree.DIALOG.child("parent")
+    assert t.w.focused() == select.child("trigger").child("action")
+    t.drag([t.middle(select.child("trigger").child("action"))])
+    // No parent, then 1, 1.1, 1.2 and 2: drafts aren't offered.
+    t.drag([t.middle(select.child("menu").index(4).child("item"))])
+    let position = gallery.tree.DIALOG.child("position")
+    t.drag([t.middle(position.child("trigger").child("action"))])
+    t.drag([t.middle(position.child("menu").index(1).child("item"))])
+    t.drag([t.middle(gallery.tree.DIALOG.child("buttons").child("ok"))])
+    assert shape(t.app.s.tree) == "1 >1.1 >>1.1.2 >1.2 2 >2.1 >>2.1.1 >>2.1.2 >1.1.1"
+    assert t.app.s.tree.moving.is_none() && t.w.focused() == gallery.tree.more_id(3)
+}
+
+test "the keyboard moves the focused item" {
+    let t = gallery.bench_tests.Bench.open(.Tree)
+    let alt = ui.Mods { opt: true }
+    t.drag([at(t, 5, 0.5, 0.5)])
+    let wants: [(ui.KeyIn, str); 3] = [
+        (.Up, "1 >1.2 >1.1 >>1.1.1 >>1.1.2 2 >2.1 >>2.1.1 >>2.1.2")
+        (.Down, START.clone())
+        (.Left, "1 >1.1 >>1.1.1 >>1.1.2 1.2 2 >2.1 >>2.1.1 >>2.1.2")
+    ]
+    for i in 0..3 {
+        let (key, want) = wants[i]
+        t.send(.Key { key, mods: alt })
+        assert shape(t.app.s.tree) == want
+    }
+}
