@@ -1,0 +1,7 @@
+namespace dnd.geometry_tests
+
+test "a rect holds its left and top edges but not its right and bottom ones" {
+    let r = dnd.Rect.new(10.0, 20.0, 30.0, 40.0)
+    assert r.contains(10.0, 20.0) && r.contains(39.9, 59.9)
+    assert !r.contains(40.0, 30.0) && !r.contains(20.0, 60.0) && !r.contains(9.9, 30.0)
+}

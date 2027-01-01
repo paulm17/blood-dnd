@@ -1,0 +1,4 @@
+/// Translates `ui` values to the ones `dnd` uses.
+namespace dnd.ui
+
+pub fn to_rect(r: ui.Rect) -> dnd.Rect { dnd.Rect.new(r.x, r.y, r.w, r.h) }

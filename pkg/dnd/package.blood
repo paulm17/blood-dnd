@@ -1,0 +1,6 @@
+/// Drag-and-drop logic with no UI or host dependency.
+Package {
+    name: "dnd"
+    version: "0.1.0"
+    caps: []
+}

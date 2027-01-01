@@ -1,0 +1,8 @@
+blood-dnd
+
+This product includes software derived from Pragmatic drag and drop
+(https://github.com/atlassian/pragmatic-drag-and-drop),
+Copyright 2024 Atlassian Pty Ltd, licensed under the Apache License, Version 2.0.
+It was translated from TypeScript to Blood and modified. Each derived file says so at its top.
+
+blood-dnd is not affiliated with or endorsed by Atlassian.
