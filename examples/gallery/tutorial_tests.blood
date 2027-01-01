@@ -1,0 +1,47 @@
+namespace gallery.tutorial_tests
+
+priv fn at(row: u64, column: u64) -> gallery.tutorial.Square { gallery.tutorial.Square { row, column } }
+
+priv fn middle(t: gallery.bench_tests.Bench, row: u64, column: u64) -> (f32, f32) { t.middle(gallery.tutorial.square_id(at(row, column))) }
+
+priv fn stage(mut t: gallery.bench_tests.Bench, index: u64) {
+    t.drag([t.middle(gallery.EXAMPLE.child("tutorial").child("stages").child(gallery.tutorial.STAGES[index]))])
+    assert t.app.s.tutorial.stage == index
+}
+
+test "pieces only move in the last stage, and only where they may" {
+    let t = gallery.bench_tests.Bench.open(.Tutorial)
+    for i in 0..6 {
+        stage(mut t, i)
+        t.drag([middle(t, 3, 2), middle(t, 4, 3)])
+        assert t.app.s.tutorial.pieces[0].at == if i == 5 { at(4, 3) } else { at(3, 2) }
+    }
+    // Too far for the king, and the wrong way for the pawn.
+    t.drag([middle(t, 4, 3), middle(t, 6, 3)])
+    t.drag([middle(t, 1, 6), middle(t, 0, 6)])
+    assert t.app.s.tutorial.pieces[0].at == at(4, 3) && t.app.s.tutorial.pieces[1].at == at(1, 6)
+    t.drag([middle(t, 1, 6), middle(t, 2, 6)])
+    assert t.app.s.tutorial.pieces[1].at == at(2, 6)
+}
+
+test "each stage adds something to see during a drag" {
+    let t = gallery.bench_tests.Bench.open(.Tutorial)
+    let dragging: [bool; 6] = [false, true, true, true, true, true]
+    let over_own: [bool; 6] = [false, false, true, true, false, false]
+    for i in 0..6 {
+        stage(mut t, i)
+        let (x, y) = middle(t, 3, 2)
+        t.hold([(x, y), (x + 8.0, y)])
+        let drag = t.app.s.tutorial.drag.is_dragging()
+        let over = t.app.s.tutorial.drag.has_target()
+        assert drag == dragging[i] && over == over_own[i]
+        t.send(.Up { x, y })
+    }
+}
+
+test "a taken square is no place to go" {
+    let king = gallery.tutorial.Piece { kind: .King, at: at(3, 2) }
+    let pawn = gallery.tutorial.Piece { kind: .Pawn, at: at(2, 2) }
+    assert !gallery.tutorial.can_move(king, at(2, 2), [king, pawn]) && !gallery.tutorial.can_move(pawn, at(3, 2), [king, pawn])
+    assert gallery.tutorial.can_move(king, at(2, 1), [king, pawn])
+}

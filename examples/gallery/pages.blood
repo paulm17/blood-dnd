@@ -3,6 +3,7 @@ namespace gallery
 
 @derive(Copy, Eq)
 pub enum Page {
+    Tutorial
     VirtualList
     Resizing
     Drawing
@@ -27,6 +28,7 @@ pub struct Entry {
 pub struct Group {
     pub title: str
     pub entries: Vec<Entry>
+    pub open: bool = true
 }
 
 pub fn groups() -> Vec<Group> {
@@ -44,6 +46,9 @@ pub fn groups() -> Vec<Group> {
             Entry { page: .Resizing, title: "Resizing", about: "Drag the line to change the width of the sidebar. Alt and the left or right arrow does it too." },
             Entry { page: .Grid, title: "Grid", about: "Drop an item on another one to swap them. An item stays the target after you leave it." },
             Entry { page: .Missing, title: "Side navigation", about: "Atlassian's page only links to this one, and its source isn't public in their repository." },
+        ] },
+        Group { title: "Tutorial", entries: [
+            Entry { page: .Tutorial, title: "Chessboard", about: "Atlassian's tutorial, one stage at a time. Each stage adds something to the one before." },
         ] },
         Group { title: "Browser only", entries: [
             Entry { page: .Missing, title: "Board in iframes", about: "Shows drags between web pages that are inside each other. A desktop window has no such thing." },

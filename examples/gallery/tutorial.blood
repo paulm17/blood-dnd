@@ -1,0 +1,154 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/chess.tsx and
+// packages/documentation/examples/pieces/getting-started.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood, as one board with a stage for each part of the tutorial. The
+// pieces are characters in place of pictures.
+
+/// A chessboard that learns to move its pieces, in stages.
+namespace gallery.tutorial
+
+@derive(Copy, Eq)
+pub struct Square { pub row: u64, pub column: u64 }
+
+@derive(Copy, Eq)
+pub enum Kind { King, Pawn }
+
+@derive(Copy, Eq)
+pub struct Piece { pub kind: Kind, pub at: Square }
+
+/// Pieces are dragged as they are, and a zone's data is its square.
+pub struct State {
+    pub drag: dnd.ui.Controller<Piece, Square> = dnd.ui.Controller.new<Piece, Square>()
+    /// Index into `STAGES`.
+    pub stage: u64 = 0
+    pub pieces: Vec<Piece> = at_start()
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<Piece> }
+    Stage { index: u64 }
+}
+
+const STAGES: [str; 6] = ["Start", "Drag", "Drop targets", "Allowed moves", "Not itself", "Moving"]
+const ABOUT: [str; 6] = [
+    "The board, without any dragging.",
+    "The pieces can be dragged, and fade while they are. There is nowhere to drop them.",
+    "Each square is a drop target, and is blue under a piece.",
+    "A square is green if the piece may move there, and pink if not.",
+    "The square that the piece came from isn't a target any more.",
+    "Dropping a piece on a green square moves it.",
+]
+const DRAGS: u64 = 1
+const TARGETS: u64 = 2
+const COLORED: u64 = 3
+const PICKY: u64 = 4
+const MOVES: u64 = 5
+
+const SIZE: f32 = 62.0
+const BOARD: ui.Id = gallery.EXAMPLE.child("tutorial").child("board")
+
+fn at_start() -> Vec<Piece> {
+    [Piece { kind: .King, at: Square { row: 3, column: 2 } }, Piece { kind: .Pawn, at: Square { row: 1, column: 6 } }]
+}
+
+fn square_id(at: Square) -> ui.Id { BOARD.index(at.row * 8 + at.column) }
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Square>> {
+    if s.stage < TARGETS { return [] }
+    let out: Vec<dnd.ui.Zone<Square>> = []
+    for row in 0..8 { for column in 0..8 { let at = Square { row, column }; out.push(dnd.ui.Zone { id: square_id(at), data: at }) } }
+    out
+}
+
+/// A king goes one square in any direction and a pawn one square down, if nothing is there.
+fn can_move(piece: Piece, to: Square, pieces: [Piece]) -> bool {
+    for p in pieces { if p.at == to { return false } }
+    let (rows, columns) = (apart(piece.at.row, to.row), apart(piece.at.column, to.column))
+    match piece.kind {
+        .King => rows <= 1 && columns <= 1
+        .Pawn => columns == 0 && to.row == piece.at.row + 1
+    }
+}
+
+priv fn apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Stage(index) => { s.stage = index; s.pieces = at_start() }
+        .Drag(signal) => {
+            let picky = s.stage >= PICKY
+            let events = s.drag.handle(signal) { zone, _at, piece => if picky && zone.data == piece.at { .None } else { .Some(dnd.Offer { data: zone.data }) } }
+            for e in events {
+                if e.kind != .Drop || s.stage < MOVES { continue }
+                let .Some(target) = e.current.innermost() else { continue }
+                if !can_move(e.source, target.data, s.pieces) { continue }
+                for i in 0..s.pieces.len() { if s.pieces[i] == e.source { s.pieces[i].at = target.data } }
+            }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.col("tutorial", ui.Box { gap: 12.0 }) { mut v =>
+        v.row("stages", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+            for i in 0..STAGES.len() {
+                let on = i == s.stage
+                let style = v.style(ui.Style {
+                    bg: .Some(if on { gallery.selected() } else { gallery.white() }), hover_bg: .Some(if on { gallery.selected() } else { gallery.hover() })
+                    color: .Some(if on { gallery.brand() } else { gallery.ink() }), border: .Some(if on { gallery.brand() } else { gallery.line() }), border_w: 1.0
+                    font: ui.Font.sized(13.0, ui.FACE_MEDIUM), radius: 4.0, pad: ui.Insets.xy(10.0, 6.0)
+                })
+                v.button_box(STAGES[i], "${i + 1}. ${STAGES[i]}", .Hug, .Fixed(30.0), style, .Stage { index: i })
+            }
+        }
+        let text = gallery.ink_style(mut v)
+        v.text("about", ABOUT[s.stage], text)
+        let frame = v.style(ui.Style { border: .Some(gallery.line()), border_w: 3.0, pad: ui.Insets.all(3.0) })
+        let tracks = [ui.GridTrack.fixed(SIZE); 8]
+        v.grid("board", ui.Box { w: .Fixed(SIZE * 8.0 + 6.0), h: .Hug, style: frame }, tracks) { mut v =>
+            for row in 0..8 { for column in 0..8 { square(mut v, s, Square { row, column }) } }
+        }
+    }
+}
+
+priv fn square(mut v: ui.View<Msg>, s: State, at: Square) {
+    let style = v.style(ui.Style { bg: .Some(color(s, at)) })
+    v.row_ix(at.row * 8 + at.column, ui.Box { w: .Fixed(SIZE), h: .Fixed(SIZE), align: .Center, justify: .Center, style }) { mut v =>
+        for p in s.pieces { if p.at == at { piece(mut v, s, p) } }
+    }
+}
+
+fn color(s: State, at: Square) -> ui.Color {
+    let plain = if (at.row + at.column) % 2 == 1 { ui.Color.from_rgb(0xD3D3D3, 1.0) } else { gallery.white() }
+    let .Some(moving) = s.drag.source() else { return plain }
+    let .Some(place) = s.drag.location() else { return plain }
+    let .Some(target) = place.innermost() else { return plain }
+    if target.data != at { return plain }
+    if s.stage < COLORED { return ui.Color.from_rgb(0x87CEEB, 1.0) }
+    ui.Color.from_rgb(if can_move(moving, at, s.pieces) { 0x90EE90 } else { 0xFFC0CB }, 1.0)
+}
+
+priv fn piece(mut v: ui.View<Msg>, s: State, p: Piece) {
+    let box = v.open_col("piece", ui.Box { w: .Fixed(45.0), h: .Fixed(45.0) })
+    face(mut v, p.kind, if s.drag.source() == .Some(p) { 0.4 } else { 1.0 })
+    v.end(move box)
+    v.describe(0, if p.kind == .King { "King" } else { "Pawn" })
+    if s.stage >= DRAGS { dnd.ui.draggable(mut v, s.drag, p) { signal => .Drag { signal } } }
+}
+
+priv fn face(mut v: ui.View<Msg>, kind: Kind, opacity: f32) {
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.with_alpha(gallery.white(), 0.6)), hover_bg: .Some(ui.Color.from_rgb(0xDADADA, 1.0)), radius: 6.0, opacity
+        shadow_blur: 3.0, shadow_dy: 2.0, shadow_alpha: 0.25
+    })
+    let text = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.aligned(32.0, ui.FACE_REGULAR, .Center) })
+    v.row("face", ui.Box { w: .Fixed(45.0), h: .Fixed(45.0), align: .Center, style }) { mut v =>
+        // The second character asks for a plain one and not an emoji.
+        v.text_box("sign", if kind == .King { "\u{265A}\u{FE0E}" } else { "\u{265F}\u{FE0E}" }, .Fill, .Hug, text)
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    dnd.ui.layer(mut v, s.drag, [], gallery.drop_look()) { mut v => if s.drag.source() is .Some(p) { face(mut v, p.kind, 0.9) } }
+}

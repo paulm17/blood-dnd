@@ -10,7 +10,7 @@ test "a click on a row shows its example, and one on a group closes it" {
     assert t.app.s.chosen == row
     let before = t.app.s.rows().len()
     gallery.pick(mut t.app.s, gallery.Row { group: 0 })
-    assert !t.app.s.open[0] && t.app.s.rows().len() == before - t.app.s.groups[0].entries.len()
+    assert !t.app.s.groups[0].open && t.app.s.rows().len() == before - t.app.s.groups[0].entries.len()
     t.turn()
     assert t.w.rect_of(gallery.row_id(row)).is_none()
 }
@@ -24,11 +24,11 @@ test "the arrow keys walk the tree" {
     press(mut t, .Down)
     assert t.app.s.chosen == gallery.Row { group: 0, entry: .Some(1) }
     press(mut t, .Left)
-    assert t.app.s.open[0]
+    assert t.app.s.groups[0].open
     press(mut t, .Left)
-    assert !t.app.s.open[0]
+    assert !t.app.s.groups[0].open
     press(mut t, .Right)
-    assert t.app.s.open[0]
+    assert t.app.s.groups[0].open
 }
 
 test "every entry has a title and says what it is" {

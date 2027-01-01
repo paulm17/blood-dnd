@@ -15,8 +15,6 @@ pub struct Row {
 
 pub struct State {
     pub groups: Vec<Group> = groups()
-    /// Of each group, whether it is open.
-    pub open: Vec<bool> = [true, true]
     pub chosen: Row = Row { group: 0, entry: .Some(0) }
     pub list: gallery.list.State = gallery.list.State {}
     pub board: gallery.board.State = gallery.board.State {}
@@ -28,6 +26,7 @@ pub struct State {
     pub drawing: gallery.drawing.State = gallery.drawing.State {}
     pub resizing: gallery.resizing.State = gallery.resizing.State {}
     pub virtual_list: gallery.virtual_list.State = gallery.virtual_list.State {}
+    pub tutorial: gallery.tutorial.State = gallery.tutorial.State {}
     pub grid: gallery.grid.State = gallery.grid.State {}
 }
 
@@ -46,6 +45,7 @@ pub enum Msg {
     Drawing { msg: gallery.drawing.Msg }
     Resizing { msg: gallery.resizing.Msg }
     VirtualList { msg: gallery.virtual_list.Msg }
+    Tutorial { msg: gallery.tutorial.Msg }
     Grid { msg: gallery.grid.Msg }
 }
 
@@ -59,7 +59,7 @@ pub fn State.rows(s: State) -> Vec<Row> {
     let out: Vec<Row> = []
     for g in 0..s.groups.len() {
         out.push(Row { group: g })
-        if !s.open[g] { continue }
+        if !s.groups[g].open { continue }
         for e in 0..s.groups[g].entries.len() { out.push(Row { group: g, entry: .Some(e) }) }
     }
     out
@@ -73,7 +73,7 @@ fn row_id(row: Row) -> ui.Id {
 /// Shows an entry, as new, or opens or closes a group.
 pub fn pick(mut s: State, row: Row) {
     if row.entry.is_none() {
-        s.open[row.group] = !s.open[row.group]
+        s.groups[row.group].open = !s.groups[row.group].open
         return
     }
     s.chosen = row
@@ -89,6 +89,7 @@ pub fn pick(mut s: State, row: Row) {
         .Drawing => s.drawing = gallery.drawing.State {}
         .Resizing => s.resizing = gallery.resizing.State {}
         .VirtualList => s.virtual_list = gallery.virtual_list.State {}
+        .Tutorial => s.tutorial = gallery.tutorial.State {}
         .Grid => s.grid = gallery.grid.State {}
         .Missing => {}
     }
@@ -112,15 +113,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Drawing(inner) => cmds.scope({ move m => Msg.Drawing { msg: move m } }) { mut c => gallery.drawing.on(mut s.drawing, inner, mut c) }
         .Resizing(inner) => cmds.scope({ move m => Msg.Resizing { msg: move m } }) { mut c => gallery.resizing.on(mut s.resizing, inner, mut c) }
         .VirtualList(inner) => cmds.scope({ move m => Msg.VirtualList { msg: move m } }) { mut c => gallery.virtual_list.on(mut s.virtual_list, inner, mut c) }
+        .Tutorial(inner) => cmds.scope({ move m => Msg.Tutorial { msg: move m } }) { mut c => gallery.tutorial.on(mut s.tutorial, inner, mut c) }
         .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
     }
 }
 
 /// Up and down go to the next row, right opens a group, and left closes it or goes to it.
 priv fn arrow(mut s: State, row: Row, key: ui.KeyIn) -> Row {
-    if key == .Right { s.open[row.group] = true; return row }
+    if key == .Right { s.groups[row.group].open = true; return row }
     if key == .Left {
-        if row.entry.is_none() { s.open[row.group] = false }
+        if row.entry.is_none() { s.groups[row.group].open = false }
         return Row { group: row.group }
     }
     let rows = s.rows()
@@ -152,6 +154,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             .Drawing => v.scope("layer", { move m: gallery.drawing.Msg => Msg.Drawing { msg: move m } }) { mut v => gallery.drawing.layer(s.drawing, mut v) }
             .Resizing => v.scope("layer", { move m: gallery.resizing.Msg => Msg.Resizing { msg: move m } }) { mut v => gallery.resizing.layer(s.resizing, mut v) }
             .VirtualList => v.scope("layer", { move m: gallery.virtual_list.Msg => Msg.VirtualList { msg: move m } }) { mut v => gallery.virtual_list.layer(s.virtual_list, mut v) }
+            .Tutorial => v.scope("layer", { move m: gallery.tutorial.Msg => Msg.Tutorial { msg: move m } }) { mut v => gallery.tutorial.layer(s.tutorial, mut v) }
             .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
             .Missing => {}
         }
@@ -164,7 +167,7 @@ priv fn tree(mut v: ui.View<Msg>, s: State) {
         for g in 0..s.groups.len() {
             v.col_ix(g, ui.Box { gap: 1.0 }) { mut v =>
                 tree_row(mut v, s, Row { group: g })
-                if s.open[g] {
+                if s.groups[g].open {
                     for e in 0..s.groups[g].entries.len() { tree_row(mut v, s, Row { group: g, entry: .Some(e) }) }
                 }
             }
@@ -188,7 +191,7 @@ priv fn tree_row(mut v: ui.View<Msg>, s: State, row: Row) {
     let text = v.style(ui.Style { color: .Some(color), font: ui.Font.sized(13.0, if row.entry.is_none() { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
     let g = match row.entry { .Some(e) => v.open_row_ix(e, box), .None => v.open_row("title", box) }
     if row.entry.is_none() {
-        v.system_symbol("arrow", if s.open[row.group] { "chevron.down" } else { "chevron.right" }, 14.0, 10.0, ui.FACE_MEDIUM, .Color { color: faint_ink() })
+        v.system_symbol("arrow", if s.groups[row.group].open { "chevron.down" } else { "chevron.right" }, 14.0, 10.0, ui.FACE_MEDIUM, .Color { color: faint_ink() })
     }
     v.text("text", title, text)
     v.end(move g)
@@ -223,6 +226,7 @@ priv fn example(mut v: ui.View<Msg>, s: State) {
         .Drawing => v.scope("scope", { move m: gallery.drawing.Msg => Msg.Drawing { msg: move m } }) { mut v => gallery.drawing.draw(s.drawing, mut v) }
         .Resizing => v.scope("scope", { move m: gallery.resizing.Msg => Msg.Resizing { msg: move m } }) { mut v => gallery.resizing.draw(s.resizing, mut v) }
         .VirtualList => v.scope("scope", { move m: gallery.virtual_list.Msg => Msg.VirtualList { msg: move m } }) { mut v => gallery.virtual_list.draw(s.virtual_list, mut v) }
+        .Tutorial => v.scope("scope", { move m: gallery.tutorial.Msg => Msg.Tutorial { msg: move m } }) { mut v => gallery.tutorial.draw(s.tutorial, mut v) }
         .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
         .Missing => {}
     }
@@ -285,6 +289,11 @@ pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg>
             settle_list(mut s, mut r)
             let .Some(signal) = signal else { return .None }
             .Some(.VirtualList { msg: .Drag { signal } })
+        }
+        .Tutorial => {
+            let zones = gallery.tutorial.zones(s.tutorial)
+            let .Some(signal) = s.tutorial.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Tutorial { msg: .Drag { signal } })
         }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
