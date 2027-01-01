@@ -1,0 +1,61 @@
+namespace gallery.list_tests
+
+priv fn open() -> gallery.bench_tests.Bench { gallery.bench_tests.Bench.open(.List) }
+
+priv fn handle(item: u64) -> ui.Id { gallery.list.row_id(item).child("content").child("handle") }
+
+test "an item is dragged by its handle only, and lands beside the one it is dropped on" {
+    let t = open()
+    let (text, low) = (t.part(gallery.list.row_id(0), 0.5, 0.5), t.part(gallery.list.row_id(2), 0.5, 0.9))
+    t.drag([text, low])
+    assert t.app.s.list.items == [0, 1, 2, 3, 4, 5, 6, 7]
+    let handle = t.middle(handle(0))
+    t.hold([handle, low])
+    assert gallery.list.marks(t.app.s.list).len() == 1
+    t.w.input(mut t.app, .Up { x: low.0, y: low.1 })
+    assert t.app.s.list.items == [1, 2, 0, 3, 4, 5, 6, 7] && t.app.s.list.lit == .Some(0)
+    t.send(.Move { x: low.0, y: low.1 })
+    assert t.app.s.list.lit.is_none()
+    assert t.app.s.list.menu.is_none()
+}
+
+test "no line shows where an item would stay" {
+    let t = open()
+    let handle = t.middle(handle(1))
+    for to in [t.part(gallery.list.row_id(0), 0.5, 0.9), t.part(gallery.list.row_id(2), 0.5, 0.1), handle] {
+        t.hold([handle, t.part(gallery.list.row_id(4), 0.5, 0.5), to])
+        assert t.app.s.list.drag.is_dragging() && gallery.list.marks(t.app.s.list).is_empty()
+        t.send(.Key { key: .Escape, mods: ui.Mods {} })
+        assert !t.app.s.list.drag.is_dragging()
+        t.send(.Up { x: to.0, y: to.1 })
+    }
+}
+
+test "a click on a handle opens its menu, which moves the item" {
+    let t = open()
+    t.drag([t.middle(handle(3))])
+    assert t.app.s.list.menu.is_some()
+    t.drag([t.middle(gallery.menu_item_id(3))])
+    assert t.app.s.list.menu.is_none() && t.app.s.list.items == [0, 1, 2, 4, 5, 6, 7, 3]
+    // A click next to the menu closes it.
+    t.drag([t.middle(handle(3))])
+    assert t.app.s.list.menu.is_some()
+    t.drag([(900.0, 700.0)])
+    assert t.app.s.list.menu.is_none()
+}
+
+test "the keyboard opens a menu, goes round it past what is off, and picks" {
+    let t = open()
+    let cmds = [ui.KeyIn.Enter, ui.KeyIn.Up, ui.KeyIn.Up, ui.KeyIn.Enter]
+    let w = t.middle(handle(0))
+    // Gives the handle the focus.
+    t.drag([w])
+    t.send(.Key { key: .Escape, mods: ui.Mods {} })
+    assert t.app.s.list.menu.is_none()
+    for key in cmds { t.send(.Key { key, mods: ui.Mods {} }) }
+    // The first two items are off, so Up goes from "down" to "bottom" and back.
+    assert t.app.s.list.items == [1, 0, 2, 3, 4, 5, 6, 7]
+    // The focus is on the handle again.
+    t.send(.Key { key: .Down, mods: ui.Mods { opt: true } })
+    assert t.app.s.list.items == [1, 2, 0, 3, 4, 5, 6, 7]
+}

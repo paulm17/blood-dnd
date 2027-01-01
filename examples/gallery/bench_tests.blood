@@ -11,6 +11,7 @@ impl ui.App<gallery.Msg> for App {
 pub struct Bench {
     pub app: App
     pub w: ui.Scene<gallery.Msg>
+    priv now_ns: u64 = 0
 }
 
 pub fn Bench.open(page: gallery.Page) -> Bench {
@@ -31,6 +32,11 @@ priv fn row_of(s: gallery.State, page: gallery.Page) -> gallery.Row {
 /// As `gallery.sync`, for a scene without a window.
 priv fn sync(mut s: gallery.State, scene: ui.Scene<gallery.Msg>) -> Option<gallery.Msg> {
     match s.page() {
+        .List => {
+            let zones = gallery.list.zones(s.list)
+            let .Some(signal) = s.list.drag.sync(scene, zones) else { return .None }
+            .Some(.List { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync(scene, zones) else { return .None }
@@ -55,8 +61,12 @@ pub fn Bench.turn(mut b: Bench) {
     }
 }
 
+/// Sends the input, and then waits for a second.
 pub fn Bench.send(mut b: Bench, what: ui.Input) {
     b.w.input(mut b.app, what)
+    b.turn()
+    b.now_ns += 1_000_000_000
+    b.w.input(mut b.app, .Tick { now_ns: b.now_ns })
     b.turn()
 }
 

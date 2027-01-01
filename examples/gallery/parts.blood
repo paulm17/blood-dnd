@@ -1,0 +1,147 @@
+/// Things that several examples have.
+namespace gallery
+
+/// The button that a card is dragged by. Close to this call comes `dnd.ui.drag_handle`, which makes it work.
+pub fn handle<Msg>(mut v: ui.View<Msg>, label: str) {
+    let style = v.style(ui.Style { hover_bg: .Some(hover()), radius: 3.0, pad: ui.Insets.xy(4.0, 4.0) })
+    let box = v.open_row("handle", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style })
+    let dot = v.style(ui.Style { bg: .Some(faint_ink()), radius: 1.0 })
+    let dots = v.open_row("dots", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), gap: 2.0, align: .Center, justify: .Center })
+    for x in 0..2 {
+        let column = v.open_col_ix(x, ui.Box { w: .Fixed(2.0), gap: 2.0 })
+        for y in 0..3 {
+            let spot = v.open_col_ix(y, ui.Box { w: .Fixed(2.0), h: .Fixed(2.0), style: dot })
+            v.end(move spot)
+        }
+        v.end(move column)
+    }
+    v.end(move dots)
+    v.end(move box)
+    v.describe(ui.SELECTABLE, label)
+}
+
+pub fn avatar<Msg>(mut v: ui.View<Msg>, size: f32) {
+    v.system_symbol("avatar", "person.crop.circle.fill", size, size * 0.8, ui.FACE_REGULAR, .Color { color: ui.Color.from_rgb(0x8590A2, 1.0) })
+}
+
+/// A short word or number on a tint.
+pub fn tag<Msg>(mut v: ui.View<Msg>, key: str, text: str, radius: f32) {
+    let style = v.style(ui.Style { bg: .Some(line()), radius, pad: ui.Insets.xy(6.0, 1.0) })
+    let ink = v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(11.0, ui.FACE_MEDIUM) })
+    let box = v.open_row(key, ui.Box { w: .Hug, style })
+    v.text("text", text, ink)
+    v.end(move box)
+}
+
+/// How long an item is lit after it moved, before the light fades.
+pub fn flash_time() -> std.time.Duration { std.time.millis(120) }
+
+/// The background of something that lights up after it moves. Call it inside that node.
+pub fn flash<Msg>(mut v: ui.View<Msg>, base: ui.Color, lit: bool) -> ui.Color {
+    let part = v.spring("flash", if lit { 1.0 } else { 0.0 }, if lit { motion.INSTANT } else { motion.DRIFT })
+    ui.Color.mix_srgb(base, ui.Color.from_rgb(0xCCE0FF, 1.0), std.num.clamp(part, 0.0, 1.0))
+}
+
+@derive(Eq)
+pub struct MenuItem {
+    pub label: str
+    pub disabled: bool = false
+}
+
+/// An open menu.
+@derive(Copy, Eq)
+pub struct Menu {
+    /// The app's id of what it is for.
+    pub of: u64
+    /// The button that opened it, and where that is.
+    pub button: ui.Id
+    pub at: dnd.Rect
+}
+
+@derive(Copy, Eq)
+pub enum MenuMsg {
+    Close
+    Pick { index: u64 }
+    /// An arrow key goes to another item.
+    Go { index: u64 }
+    /// The menu is gone, so its button can have the focus again.
+    Back { button: ui.Id }
+}
+
+priv const MENU: ui.Id = ui.Id.root().child("window").child("layer").child("menu").child("place").child("column").child("panel")
+priv const MENU_WIDTH: f32 = 200.0
+priv const MENU_ROW: f32 = 32.0
+
+fn menu_item_id(index: u64) -> ui.Id { MENU.index(index) }
+
+/// Opens a menu for something, and gives its first item the focus.
+pub fn open_menu<Msg>(mut cmds: ui.Cmds<Msg>, items: [MenuItem], of: u64, button: ui.Id, at: dnd.Rect) -> Option<Menu> {
+    for i in 0..items.len() {
+        if !items[i].disabled { cmds.focus(menu_item_id(i)); break }
+    }
+    .Some(Menu { of, button, at })
+}
+
+/// Follows a menu's message. Returns what the menu is for and the index that was picked, if any.
+pub fn menu_on<Msg>(mut menu: Option<Menu>, msg: MenuMsg, mut cmds: ui.Cmds<Msg>, send: (MenuMsg) -> Msg) -> Option<(u64, u64)> {
+    if msg is .Back(button) { cmds.focus(button); return .None }
+    let .Some(m) = menu else { return .None }
+    if msg is .Go(index) { cmds.focus(menu_item_id(index)); return .None }
+    menu = .None
+    // What a menu covers can't have the focus, so this waits until it has gone.
+    cmds.after(std.time.millis(30), send(.Back { button: m.button }))
+    match msg { .Pick(index) => .Some((m.of, index)), _ => .None }
+}
+
+/// Draws a menu under its button, or over it near the bottom of the window. Call it in `layer`.
+pub fn menu<Msg>(mut v: ui.View<Msg>, m: Menu, items: [MenuItem], send: (MenuMsg) -> Msg) {
+    let high = items.len().to_f32() * MENU_ROW + 16.0
+    let below = m.at.y + m.at.h + 4.0
+    let top = if below + high > v.height() { std.num.max(m.at.y - high - 4.0, 0.0) } else { below }
+    // It doesn't block what is under it, or the focus couldn't go back to the button. "outside" gets the clicks.
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let root = v.open_stack("menu", ui.Box { h: .Fill, style: over })
+    v.key(.Escape, ui.Mods {}, send(.Close))
+    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    v.rect("outside", ui.Box { h: .Fill, style: clear })
+    v.on_click(send(.Close))
+    v.decorative()
+    let place = v.open_row("place", ui.Box { h: .Hug })
+    v.spacer("left", .Fixed(std.num.min(m.at.x, v.width() - MENU_WIDTH - 8.0)), .Fixed(1.0))
+    let column = v.open_col("column", ui.Box { w: .Fixed(MENU_WIDTH) })
+    v.spacer("above", .Fixed(1.0), .Fixed(top))
+    let style = v.style(ui.Style {
+        overlay: true, blocks_input: false, bg: .Some(white()), radius: 4.0, pad: ui.Insets.xy(0.0, 8.0),
+        border: .Some(line()), border_w: 1.0, shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.2,
+    })
+    let panel = v.open_col("panel", ui.Box { w: .Fixed(MENU_WIDTH), style })
+    for i in 0..items.len() { menu_row(mut v, items, i, send) }
+    v.end(move panel)
+    v.end(move column)
+    v.end(move place)
+    v.end(move root)
+}
+
+priv fn menu_row<Msg>(mut v: ui.View<Msg>, items: [MenuItem], i: u64, send: (MenuMsg) -> Msg) {
+    let off = items[i].disabled
+    let style = v.style(ui.Style { pad: ui.Insets.xy(12.0, 6.0), hover_bg: if off { .None } else { .Some(hover()) }, pressed_bg: if off { .None } else { .Some(hover()) } })
+    let text = v.style(ui.Style { color: .Some(if off { ui.Color.from_rgb(0xA5ADBA, 1.0) } else { ink() }), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
+    let box = v.open_row_ix(i, ui.Box { h: .Fixed(MENU_ROW), align: .Center, style })
+    v.text("label", items[i].label, text)
+    v.end(move box)
+    if off { v.describe(ui.DISABLED, ""); return }
+    v.on_click(send(.Pick { index: i }))
+    v.on_key(.Down, ui.Mods {}, send(.Go { index: next(items, i, true) }))
+    v.on_key(.Up, ui.Mods {}, send(.Go { index: next(items, i, false) }))
+}
+
+/// The next item that isn't disabled, going round at the ends.
+fn next(items: [MenuItem], from: u64, down: bool) -> u64 {
+    let n = items.len()
+    let at = from
+    for _ in 0..n {
+        at = (at + if down { 1 } else { n - 1 }) % n
+        if !items[at].disabled { return at }
+    }
+    from
+}

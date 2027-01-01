@@ -18,6 +18,7 @@ pub struct State {
     /// Of each group, whether it is open.
     pub open: Vec<bool> = [true, true]
     pub chosen: Row = Row { group: 0, entry: .Some(0) }
+    pub list: gallery.list.State = gallery.list.State {}
     pub grid: gallery.grid.State = gallery.grid.State {}
 }
 
@@ -26,6 +27,7 @@ pub enum Msg {
     Pick { row: Row }
     /// An arrow key was pressed on a row of the tree.
     Arrow { row: Row, key: ui.KeyIn }
+    List { msg: gallery.list.Msg }
     Grid { msg: gallery.grid.Msg }
 }
 
@@ -58,6 +60,7 @@ pub fn pick(mut s: State, row: Row) {
     }
     s.chosen = row
     match s.page() {
+        .List => s.list = gallery.list.State {}
         .Grid => s.grid = gallery.grid.State {}
         .Missing => {}
     }
@@ -71,6 +74,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.focus(row_id(to))
             if to != row && to.entry.is_some() { pick(mut s, to) }
         }
+        .List(inner) => cmds.scope({ move m => Msg.List { msg: move m } }) { mut c => gallery.list.on(mut s.list, inner, mut c) }
         .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
     }
 }
@@ -101,6 +105,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             panel(mut v, s)
         }
         match s.page() {
+            .List => v.scope("layer", { move m: gallery.list.Msg => Msg.List { msg: move m } }) { mut v => gallery.list.layer(s.list, mut v) }
             .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
             .Missing => {}
         }
@@ -162,6 +167,7 @@ priv fn panel(mut v: ui.View<Msg>, s: State) {
 
 priv fn example(mut v: ui.View<Msg>, s: State) {
     match s.page() {
+        .List => v.scope("scope", { move m: gallery.list.Msg => Msg.List { msg: move m } }) { mut v => gallery.list.draw(s.list, mut v) }
         .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
         .Missing => {}
     }
@@ -170,6 +176,11 @@ priv fn example(mut v: ui.View<Msg>, s: State) {
 /// Call after each turn of the window loop. A message that it returns has to be sent.
 pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg> needs { ui.WindowHost } {
     match s.page() {
+        .List => {
+            let zones = gallery.list.zones(s.list)
+            let .Some(signal) = s.list.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.List { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }

@@ -3,6 +3,7 @@ namespace gallery
 
 @derive(Copy, Eq)
 pub enum Page {
+    List
     Grid
     /// Isn't in the gallery, for the reason in its `about`.
     Missing
@@ -22,6 +23,7 @@ pub struct Group {
 pub fn groups() -> Vec<Group> {
     [
         Group { title: "Examples", entries: [
+            Entry { page: .List, title: "List", about: "Drag an item by its handle, or click the handle for a menu. Alt and the up or down arrow moves the focused item." },
             Entry { page: .Grid, title: "Grid", about: "Drop an item on another one to swap them. An item stays the target after you leave it." },
             Entry { page: .Missing, title: "Side navigation", about: "Atlassian's page only links to this one, and its source isn't public in their repository." },
         ] },

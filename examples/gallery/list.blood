@@ -1,0 +1,153 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/list.vr.ap.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. Alt and an arrow key on a handle moves its item too.
+
+/// A list that is put in order by its handles, or with their menus.
+namespace gallery.list
+
+/// Items are dragged by id, and a zone's data is the id of its item.
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, Place> = dnd.ui.Controller.new<u64, Place>()
+    /// Indices into `LABELS`.
+    pub items: Vec<u64> = [0, 1, 2, 3, 4, 5, 6, 7]
+    pub menu: Option<gallery.Menu> = .None
+    /// The item that has just moved.
+    pub lit: Option<u64> = .None
+}
+
+@derive(Copy, Eq)
+pub struct Place {
+    pub item: u64
+    pub edge: Option<dnd.Edge> = .None
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<u64> }
+    Menu { msg: gallery.MenuMsg }
+    Unlit
+}
+
+const LABELS: [str; 8] = [
+    "Organize a team-building event", "Create and maintain office inventory", "Update company website content",
+    "Plan and execute marketing campaigns", "Coordinate employee training sessions", "Manage facility maintenance",
+    "Organize customer feedback surveys", "Coordinate travel arrangements",
+]
+
+const ROOT: ui.Id = gallery.EXAMPLE.child("list")
+
+fn row_id(item: u64) -> ui.Id { ROOT.index(item) }
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> { [dnd.ui.Zone { id: row_id(i), data: Place { item: i } } for i in s.items] }
+
+/// What the menu of an item offers.
+fn menu_items(s: State, item: u64) -> Vec<gallery.MenuItem> {
+    let at = find(s, item) ?? 0
+    let (first, last) = (at == 0, at + 1 == s.items.len())
+    [
+        gallery.MenuItem { label: "Move to top", disabled: first }, gallery.MenuItem { label: "Move up", disabled: first },
+        gallery.MenuItem { label: "Move down", disabled: last }, gallery.MenuItem { label: "Move to bottom", disabled: last },
+    ]
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Drag(signal) => on_drag(mut s, signal, mut cmds)
+        .Menu(what) => {
+            let .Some((item, picked)) = gallery.menu_on(mut s.menu, what, mut cmds, { msg => Msg.Menu { msg } }) else { return }
+            let .Some(at) = find(s, item) else { return }
+            let last = s.items.len() - 1
+            let to = if picked == 0 { 0 } else if picked == 1 { at.saturating_sub(1) } else if picked == 2 { std.num.min(at + 1, last) } else { last }
+            move_item(mut s, at, to, mut cmds)
+        }
+        .Unlit => s.lit = .None
+    }
+}
+
+priv fn on_drag(mut s: State, signal: dnd.ui.Signal<u64>, mut cmds: ui.Cmds<Msg>) {
+    let .Some(from) = find(s, signal.source) else { return }
+    if s.drag.is_click(signal) {
+        let items = menu_items(s, signal.source)
+        s.menu = gallery.open_menu(mut cmds, items, signal.source, signal.id, signal.rect)
+    }
+    if signal.step() is .Some(towards) {
+        if towards == .Top && from > 0 { move_item(mut s, from, from - 1, mut cmds) }
+        if towards == .Bottom && from + 1 < s.items.len() { move_item(mut s, from, from + 1, mut cmds) }
+        return
+    }
+    let events = s.drag.handle(signal) { zone, at, _item =>
+        .Some(dnd.Offer { data: Place { edge: dnd.closest_edge(zone.rect, at, [.Top, .Bottom]), ..zone.data } })
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        let .Some(target) = e.current.innermost() else { continue }
+        let .Some(to) = find(s, target.data.item) else { continue }
+        move_item(mut s, from, dnd.landing_index(from, to, target.data.edge), mut cmds)
+    }
+}
+
+priv fn find(s: State, item: u64) -> Option<u64> {
+    for i in 0..s.items.len() { if s.items[i] == item { return .Some(i) } }
+    .None
+}
+
+priv fn move_item(mut s: State, from: u64, to: u64, mut cmds: ui.Cmds<Msg>) {
+    if from == to { return }
+    dnd.reorder(mut s.items, from, to)
+    let item = s.items[to]
+    s.lit = .Some(item)
+    cmds.after(gallery.flash_time(), .Unlit)
+    s.drag.announce("You've moved ${LABELS[item]} from position ${from + 1} to position ${to + 1} of ${s.items.len()}.")
+}
+
+/// A line where the item would go, unless it would stay where it is.
+pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
+    let .Some(at) = s.drag.location() else { return [] }
+    let .Some(target) = at.innermost() else { return [] }
+    let .Some(edge) = target.data.edge else { return [] }
+    let .Some(from) = find(s, s.drag.source() ?? 0) else { return [] }
+    let .Some(to) = find(s, target.data.item) else { return [] }
+    if dnd.landing_index(from, to, .Some(edge)) == from { return [] }
+    [dnd.ui.Mark { key: target.key, kind: .Line { edge, gap: 0.0 } }]
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let frame = v.style(ui.Style { border: .Some(gallery.line()), border_w: 1.0, pad: ui.Insets.all(1.0) })
+    v.col("list", ui.Box { w: .Fixed(400.0), style: frame }) { mut v =>
+        for i in 0..s.items.len() {
+            v.col_ix(s.items[i], ui.Box {}) { mut v => row(mut v, s, s.items[i], i + 1 == s.items.len()) }
+        }
+    }
+}
+
+priv fn row(mut v: ui.View<Msg>, s: State, item: u64, last: bool) {
+    let back = gallery.flash(mut v, gallery.white(), s.lit == .Some(item))
+    let held = s.drag.source() == .Some(item)
+    let style = v.style(ui.Style { bg: .Some(back), pad: ui.Insets.all(8.0), opacity: if held { 0.4 } else { 1.0 } })
+    let text = gallery.ink_style(mut v)
+    v.row("content", ui.Box { gap: 4.0, align: .Center, style }) { mut v =>
+        gallery.handle(mut v, "Reorder ${LABELS[item]}")
+        dnd.ui.drag_handle(mut v, s.drag, item, row_id(item)) { signal => .Drag { signal } }
+        v.text_box("label", LABELS[item], .Fill, .Hug, text)
+        v.row("end", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            gallery.tag(mut v, "count", "1", 8.0)
+            gallery.avatar(mut v, 24.0)
+            gallery.tag(mut v, "state", "Todo", 3.0)
+        }
+    }
+    if last { return }
+    let edge = v.style(ui.Style { bg: .Some(gallery.line()) })
+    v.rect("edge", ui.Box { h: .Fixed(1.0), style: edge })
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    let look = dnd.ui.Look { away: .Some(ui.Size { w: 16.0, h: 8.0 }), ..gallery.drop_look() }
+    dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(gallery.white()), radius: 3.0, pad: ui.Insets.xy(8.0, 4.0), shadow_blur: 8.0, shadow_dy: 3.0, shadow_alpha: 0.25 })
+        let text = gallery.ink_style(mut v)
+        v.row("chip", ui.Box { w: .Hug, style }) { mut v =>
+            if s.drag.source() is .Some(item) { v.text("label", LABELS[item], text) }
+        }
+    }
+    if s.menu is .Some(m) { gallery.menu(mut v, m, menu_items(s, m.of)) { msg => .Menu { msg } } }
+}
