@@ -58,3 +58,31 @@ fn find(zones: [Zone], key: u64) -> Option<u64> {
     for i in 0..zones.len() { if zones[i].key == key { return .Some(i) } }
     .None
 }
+
+/// The targets at `input`, keeping those in `current` that are sticky.
+///
+/// A target the pointer has left stays one if its zone still exists and accepts, its offer is sticky,
+/// the targets around it are the same as before, and no other target has taken its place. It keeps
+/// the data and effect it had, so the last edge it was over, for example, isn't lost.
+pub fn next_targets<S, T: std.Clone>(
+    zones: [Zone], source: S, input: Input, current: [Target<T>], offer: (Zone, Input, S) -> Option<Offer<T>>,
+) -> Vec<Target<T>> {
+    let fresh = targets_at(zones, source, input, offer)
+    if fresh.len() >= current.len() { return fresh }
+    // Both lists start at the innermost target, so they are compared from their ends.
+    let kept: Vec<Target<T>> = []
+    for depth in 0..current.len() {
+        if depth < fresh.len() {
+            kept.push(fresh[fresh.len() - 1 - depth].clone())
+            continue
+        }
+        let last = current[current.len() - 1 - depth]
+        if depth > 0 && kept[depth - 1].key != current[current.len() - depth].key { break }
+        let .Some(ix) = find(zones, last.key) else { break }
+        let .Some(o) = offer(zones[ix], input, source) else { break }
+        if !o.sticky { break }
+        kept.push(Target { key: last.key, data: last.data.clone(), effect: last.effect, held: true })
+    }
+    kept.reverse()
+    kept
+}
