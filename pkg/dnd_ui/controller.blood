@@ -37,7 +37,8 @@ pub struct Zone<T> {
     pub data: T
     /// The nearest zone that this one is inside.
     pub parent: Option<ui.Id> = .None
-    /// The zones inside it scroll, and can't be reached where they are scrolled out of it.
+    /// It is a `scroll` node. Zones inside it can't be reached where they are scrolled out of it, and it
+    /// scrolls when something is dragged near its top or bottom.
     pub clips: bool = false
 }
 
@@ -56,6 +57,7 @@ pub struct Controller<S, T> {
     priv last: dnd.Input = dnd.Input { x: 0.0, y: 0.0 }
     priv zones: Vec<dnd.Zone<T>> = []
     priv viewport: Option<dnd.Rect> = .None
+    priv scroll: dnd.ScrollClock = dnd.ScrollClock.new()
 }
 
 pub fn Controller.new<S, T>() -> Controller<S, T> { Controller { drag: dnd.Drag.new<S, T>() } }
@@ -170,7 +172,35 @@ priv fn is_same_places<T>(a: [dnd.Zone<T>], b: [dnd.Zone<T>]) -> bool {
     true
 }
 
-/// `sync` for a window of `ui.app.Runner`. Call it after each `Runner.next`.
+/// Scrolls the lists under the pointer during a drag. The innermost list that can scroll does, as with
+/// a mouse wheel. Returns whether to draw and call this again right away, as the pointer may be still.
+pub fn Controller.auto_scroll<Msg, S, T>(mut c: Controller<S, T>, mut scene: ui.Scene<Msg>, now_ns: u64) -> bool {
+    if !c.is_dragging() { c.scroll.reset(); return false }
+    let at = c.last
+    let keys: Vec<u64> = []
+    let lists: Vec<dnd.Scroller> = []
+    let cursor = scene.pointer_routes_len()
+    while scene.scroll_range_below(at.x, at.y, cursor) is .Some((range, next)) {
+        cursor = next
+        for z in c.zones {
+            if z.key != range.key || !z.clips { continue }
+            keys.push(z.key)
+            lists.push(dnd.Scroller { rect: z.rect, offset: scene.scroll_of(ui.Id { bits: z.key }), most: range.most })
+        }
+    }
+    let over = c.scroll.visit(keys, now_ns)
+    for i in 0..lists.len() {
+        let speed = dnd.scroll_speed(lists[i], at, over[i])
+        if speed == 0.0 { continue }
+        let by = c.scroll.distance(speed, now_ns)
+        if by != 0.0 && scene.eph.scroll_by(ui.Id { bits: keys[i] }, by, lists[i].most, scene.now_ns) { scene.invalidate() }
+        return true
+    }
+    let _ = c.scroll.distance(0.0, now_ns)
+    false
+}
+
+/// `sync` and `auto_scroll` for a window of `ui.app.Runner`. Call it after each `Runner.next`.
 pub fn Controller.sync_window<WinId: std.Copy + std.Eq, Msg, S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
     mut c: Controller<S, T>, mut r: ui.app.Runner<WinId, Msg>, window: WinId, zones: [Zone<T>],
 ) -> Option<Signal<S>> {
@@ -178,6 +208,8 @@ pub fn Controller.sync_window<WinId: std.Copy + std.Eq, Msg, S: std.Clone + std.
     let .Some(ix) = r.find_slot(window) else { return .None }
     let .Some(slot) = r.take_slot(ix) else { return .None }
     let signal = c.sync(slot.session.scene, zones)
+    let again = c.auto_scroll(mut slot.session.scene, r.now_ns())
     r.restore_slot(ix, move slot)
+    if again { r.wake_now() }
     signal
 }

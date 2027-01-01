@@ -21,8 +21,11 @@ pub struct Place {
 pub struct State {
     pub drag: dnd.ui.Controller<u64, Place> = dnd.ui.Controller.new<u64, Place>()
     /// In the order they are shown in their columns.
-    pub cards: Vec<Card> = [Card { id: 1, column: 0 }, Card { id: 2, column: 0 }, Card { id: 3, column: 0 }, Card { id: 4, column: 1 }]
+    pub cards: Vec<Card> = first_cards()
 }
+
+/// Enough to make the first column scroll.
+priv fn first_cards() -> Vec<Card> { [Card { id: i, column: if i <= 12 { 0 } else { 1 } } for i in 1..=14] }
 
 @derive(Copy)
 pub enum Msg { Drag { signal: dnd.ui.Signal<u64> } }
@@ -34,12 +37,19 @@ priv const ROOT: ui.Id = ui.Id.root().child("window").child("board")
 /// Space between cards.
 priv const GAP: f32 = 8.0
 
+/// The part of a column that scrolls.
+priv fn list_id(column: u64) -> ui.Id { ROOT.index(column).child("list") }
+
 /// Where cards can be dropped.
 pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> {
-    let out = [dnd.ui.Zone<Place> { id: ROOT.index(i), data: Place { column: i } } for i in 0..COLUMNS.len()]
+    let out: Vec<dnd.ui.Zone<Place>> = []
+    for i in 0..COLUMNS.len() {
+        out.push(dnd.ui.Zone { id: ROOT.index(i), data: Place { column: i } })
+        out.push(dnd.ui.Zone { id: list_id(i), data: Place { column: i }, parent: .Some(ROOT.index(i)), clips: true })
+    }
     for c in s.cards {
-        let column = ROOT.index(c.column)
-        out.push(dnd.ui.Zone { id: column.index(c.id), data: Place { column: c.column, card: .Some(c.id) }, parent: .Some(column) })
+        let list = list_id(c.column)
+        out.push(dnd.ui.Zone { id: list.index(c.id), data: Place { column: c.column, card: .Some(c.id) }, parent: .Some(list) })
     }
     out
 }
@@ -74,7 +84,8 @@ pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
     let .Some(at) = s.drag.location() else { return [] }
     let .Some(target) = at.innermost() else { return [] }
     if target.data.edge is .Some(edge) { return [dnd.ui.Mark { key: target.key, kind: .Line { edge, gap: GAP } }] }
-    if target.data.card.is_some() { [] } else { [dnd.ui.Mark { key: target.key, kind: .Border }] }
+    if target.data.card.is_some() { return [] }
+    [dnd.ui.Mark { key: dnd.ui.key_of(ROOT.index(target.data.column)), kind: .Border }]
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
@@ -96,13 +107,15 @@ priv fn column(mut v: ui.View<Msg>, s: State, t: ui.Theme, index: u64) {
     let text = v.style(ui.Style { color: .Some(t.text) })
     v.col_ix(index, ui.Box { h: .Fill, gap: GAP, style: frame }) { mut v =>
         v.text("title", COLUMNS[index], text)
-        for c in s.cards {
-            if c.column != index { continue }
-            let held = s.drag.source() == .Some(c.id)
-            let box = v.open_col_ix(c.id, ui.Box {})
-            card(mut v, "card", t, c.id, if held { 0.4 } else { 1.0 })
-            v.end(move box)
-            dnd.ui.draggable(mut v, s.drag, c.id) { signal => .Drag { signal } }
+        v.scroll("list", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+            for c in s.cards {
+                if c.column != index { continue }
+                let held = s.drag.source() == .Some(c.id)
+                let box = v.open_col_ix(c.id, ui.Box {})
+                card(mut v, "card", t, c.id, if held { 0.4 } else { 1.0 })
+                v.end(move box)
+                dnd.ui.draggable(mut v, s.drag, c.id) { signal => .Drag { signal } }
+            }
         }
     }
 }

@@ -1,6 +1,10 @@
 namespace board.board_tests
 
-priv struct App { s: board.State = board.State {} }
+priv struct App {
+    s: board.State = board.State {
+        cards: [board.Card { id: 1, column: 0 }, board.Card { id: 2, column: 0 }, board.Card { id: 3, column: 0 }, board.Card { id: 4, column: 1 }]
+    }
+}
 
 impl ui.App<board.Msg> for App {
     fn draw(a: App, mut v: ui.View<board.Msg>) { board.draw(a.s, mut v) }
@@ -32,7 +36,7 @@ priv fn drag(mut w: ui.Scene<board.Msg>, mut a: App, from: (f32, f32), to: (f32,
 priv fn ids(a: App, column: u64) -> Vec<u64> { [c.id for c in a.s.cards if c.column == column] }
 
 priv fn middle(w: ui.Scene<board.Msg>, column: u64, card: u64) -> (f32, f32) {
-    let .Some(r) = w.rect_of(ui.Id.root().child("window").child("board").index(column).index(card)) else { return (0.0, 0.0) }
+    let .Some(r) = w.rect_of(ui.Id.root().child("window").child("board").index(column).child("list").index(card)) else { return (0.0, 0.0) }
     (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 

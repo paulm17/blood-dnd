@@ -29,7 +29,10 @@ blood run board.main
 
 - A zone comes after the one it is inside in the list of zones.
 - A dragged node has to stay in the view. If it goes away, the drag is cancelled.
-- `sync_window` uses `Runner.take_slot`, which Blood calls internal, so a Blood update could break it.
+- A zone with `clips` is a `scroll` node, and scrolls by itself when something is dragged near its top or bottom.
+- To show the drag, call `dnd.ui.layer` last in a `stack` that fills the window.
+- `sync_window` uses `Runner.take_slot`, which Blood calls internal, and `Scene.eph`, which it doesn't document. A
+  Blood update could break either.
 - Call `Controller.handle` from a plain function. Blood 0.0.25 refuses its callback inside an `impl ui.App`.
 
 ## Develop

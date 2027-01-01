@@ -70,6 +70,38 @@ test "rows can't be dropped on where the list hides them, and scrolling brings u
     assert app.targets == [2, 100]
 }
 
+test "a list scrolls while something is held near its end, and its rows pass under the pointer" {
+    let app = App {}
+    let w = ui.Scene.open<Msg>(128, 200.0, 200.0)
+    turn(mut w, mut app)
+    assert !app.drag.auto_scroll(mut w, 0)
+    let steps: [ui.Input; 3] = [.Move { x: 25.0, y: 25.0 }, .Down { x: 25.0, y: 25.0 }, .Move { x: 75.0, y: 49.0 }]
+    for i in 0..3 { w.input(mut app, steps[i].clone()); turn(mut w, mut app) }
+    assert app.targets == [1, 100] && w.scroll_of(LIST) == 0.0
+    // Two seconds at 100 frames a second. There are 160 points of rows in a list of 50.
+    let now: u64 = 1_000_000_000
+    let frames: u64 = 0
+    while app.drag.auto_scroll(mut w, now) {
+        turn(mut w, mut app)
+        now += 10_000_000
+        frames += 1
+        assert frames < 200
+    }
+    assert (w.scroll_of(LIST) - 110.0).abs() < 0.01 && app.targets == [3, 100]
+    // It eased in: at full speed it would have taken 13 frames.
+    assert frames > 20
+    // Nothing scrolls in the middle, or after the drag.
+    w.input(mut app, .Move { x: 75.0, y: 25.0 })
+    turn(mut w, mut app)
+    assert !app.drag.auto_scroll(mut w, now)
+    w.input(mut app, .Move { x: 75.0, y: 1.0 })
+    turn(mut w, mut app)
+    assert app.drag.auto_scroll(mut w, now)
+    w.input(mut app, .Up { x: 75.0, y: 1.0 })
+    turn(mut w, mut app)
+    assert !app.drag.auto_scroll(mut w, now)
+}
+
 test "a window of a Runner is measured, and one that isn't open is left alone" {
     provide { ui.WindowHost } {
         let r = ui.app.Runner.open_headless<u64, Msg>()

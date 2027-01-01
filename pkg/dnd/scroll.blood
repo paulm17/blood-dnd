@@ -1,0 +1,92 @@
+// Derived from Pragmatic drag and drop, packages/auto-scroll/src (shared/configuration.ts,
+// shared/get-over-element-hitbox.ts, shared/get-scroll-change.ts, shared/engagement-history.ts,
+// over-element/get-scroll-by.ts).
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated to Blood. Speeds are per second instead of per frame, and the time is passed in.
+
+/// Works out how fast a list scrolls while something is dragged near its ends.
+namespace dnd
+
+/// The fastest a list scrolls, in points per second.
+pub const SCROLL_STANDARD: f32 = 900.0
+pub const SCROLL_FAST: f32 = 1500.0
+
+/// The slowest it scrolls once it does.
+priv const SCROLL_LEAST: f32 = 60.0
+
+/// Scrolling starts within this part of the list's size from an end, up to `ZONE_MOST` points.
+priv const ZONE_PART: f32 = 0.25
+priv const ZONE_MOST: f32 = 180.0
+
+/// It is at full speed in this part of that zone, nearest the end.
+priv const FULL_PART: f32 = 0.5
+
+/// It speeds up over this long after the pointer gets to the list, so passing over doesn't scroll it far.
+priv const EASE_NS: u64 = 400_000_000
+
+/// Frames longer than this count as this long, so that a slow one doesn't make the list jump.
+priv const FRAME_NS: u64 = 16_666_667
+
+/// A list that can scroll, along one axis.
+@derive(Copy, Eq)
+pub struct Scroller {
+    pub rect: Rect
+    pub axis: Axis = .Vertical
+    /// How far it is scrolled, and how far it can be.
+    pub offset: f32
+    pub most: f32
+}
+
+/// How fast to scroll, in points per second: below 0 towards the start, above 0 towards the end.
+/// `over_ns` is how long the pointer has been over the list.
+pub fn scroll_speed(s: Scroller, input: Input, over_ns: u64, fastest: f32 = SCROLL_STANDARD) -> f32 {
+    if !s.rect.contains(input.x, input.y) { return 0.0 }
+    let (at, size) = if s.axis == .Vertical { (input.y - s.rect.y, s.rect.h) } else { (input.x - s.rect.x, s.rect.w) }
+    let zone = std.num.min(size * ZONE_PART, ZONE_MOST)
+    let to_end = at >= size - zone
+    if !to_end && at > zone { return 0.0 }
+    let is_done = if to_end { s.offset >= s.most } else { s.offset <= 0.0 }
+    if is_done { return 0.0 }
+    // How far into the zone the pointer is.
+    let depth = if to_end { at - (size - zone) } else { zone - at }
+    let near = std.num.clamp(depth / (zone * (1.0 - FULL_PART)), 0.0, 1.0)
+    let eased = std.num.min(over_ns.to_f32() / EASE_NS.to_f32(), 1.0)
+    let speed = std.num.max(fastest * near * eased, SCROLL_LEAST)
+    if to_end { speed } else { 0.0 - speed }
+}
+
+@derive(Copy)
+priv struct Visit { key: u64, since_ns: u64 }
+
+/// Remembers how long the pointer has been over each list, and when they last scrolled.
+pub struct ScrollClock {
+    priv visits: Vec<Visit> = []
+    priv last_ns: Option<u64> = .None
+}
+
+pub fn ScrollClock.new() -> ScrollClock { ScrollClock {} }
+
+/// How long the pointer has been over each of `keys`. The lists it has left are forgotten.
+pub fn ScrollClock.visit(mut c: ScrollClock, keys: [u64], now_ns: u64) -> Vec<u64> {
+    let next: Vec<Visit> = []
+    for key in keys {
+        let since_ns = now_ns
+        for v in c.visits { if v.key == key { since_ns = v.since_ns } }
+        next.push(Visit { key, since_ns })
+    }
+    c.visits = move next
+    [now_ns.saturating_sub(v.since_ns) for v in c.visits]
+}
+
+/// How far to scroll now at `speed`. The first call only starts the clock, and so does the first one
+/// after a stop, which is a speed of 0.
+pub fn ScrollClock.distance(mut c: ScrollClock, speed: f32, now_ns: u64) -> f32 {
+    let last = c.last_ns
+    c.last_ns = if speed == 0.0 { .None } else { .Some(now_ns) }
+    let .Some(from) = last else { return 0.0 }
+    let passed = std.num.min(now_ns.saturating_sub(from), FRAME_NS)
+    speed * passed.to_f32() / 1_000_000_000.0
+}
+
+/// Forgets everything, for when a drag ends.
+pub fn ScrollClock.reset(mut c: ScrollClock) { c.visits.clear(); c.last_ns = .None }

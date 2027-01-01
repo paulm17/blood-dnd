@@ -1,0 +1,54 @@
+namespace dnd.scroll_tests
+
+/// A list of 400 from the top, half scrolled. Its zones are 100 high, with full speed in the outer 50.
+const LIST: dnd.Scroller = dnd.Scroller { rect: dnd.Rect { x: 0.0, y: 0.0, w: 200.0, h: 400.0 }, offset: 500.0, most: 1000.0 }
+
+const LONG: u64 = 400_000_000
+
+priv fn speed(y: f32, over_ns: u64 = LONG) -> f32 { dnd.scroll_speed(LIST, dnd.Input.at(50.0, y), over_ns) }
+
+test "a list scrolls faster nearer its ends, and not in the middle" {
+    assert speed(200.0) == 0.0 && speed(101.0) == 0.0 && speed(299.0) == 0.0
+    assert speed(325.0) == 450.0 && speed(350.0) == 900.0 && speed(399.0) == 900.0
+    assert speed(75.0) == -450.0 && speed(50.0) == -900.0 && speed(1.0) == -900.0
+    assert speed(300.0) == 60.0 && speed(100.0) == -60.0
+    assert speed(-1.0) == 0.0 && speed(400.0) == 0.0
+}
+
+test "it starts slowly when the pointer has just arrived" {
+    assert speed(399.0, 0) == 60.0 && speed(399.0, LONG / 2) == 450.0 && speed(399.0, LONG * 9) == 900.0
+}
+
+test "it stops at its ends" {
+    let (top, end) = (dnd.Input.at(50.0, 1.0), dnd.Input.at(50.0, 399.0))
+    assert dnd.scroll_speed(dnd.Scroller { offset: 0.0, ..LIST }, top, LONG) == 0.0
+    assert dnd.scroll_speed(dnd.Scroller { offset: 1000.0, ..LIST }, end, LONG) == 0.0
+    assert dnd.scroll_speed(dnd.Scroller { offset: 0.0, ..LIST }, end, LONG) == 900.0
+}
+
+test "a tall list has zones of 180, and a horizontal one goes by x" {
+    let tall = dnd.Scroller { rect: dnd.Rect.new(0.0, 0.0, 200.0, 2000.0), ..LIST }
+    assert dnd.scroll_speed(tall, dnd.Input.at(50.0, 1819.0), LONG) == 0.0
+    assert dnd.scroll_speed(tall, dnd.Input.at(50.0, 1821.0), LONG) > 0.0
+    let wide = dnd.Scroller { axis: .Horizontal, ..LIST }
+    assert dnd.scroll_speed(wide, dnd.Input.at(199.0, 200.0), LONG, dnd.SCROLL_FAST) == 1500.0
+}
+
+test "the time over a list counts from when the pointer got there" {
+    let c = dnd.ScrollClock.new()
+    assert c.visit([1, 2], 1000) == [0, 0]
+    assert c.visit([1, 3], 1500) == [500, 0]
+    assert c.visit([2, 1], 1700) == [0, 700]
+    c.reset()
+    assert c.visit([1], 2000) == [0]
+}
+
+test "the distance follows the time between frames, without jumps" {
+    let c = dnd.ScrollClock.new()
+    assert c.distance(1000.0, 5_000_000) == 0.0
+    assert (c.distance(1000.0, 15_000_000) - 10.0).abs() < 0.01
+    // A frame of a whole second counts as one of a 60th.
+    assert (c.distance(-1000.0, 1_015_000_000) + 16.67).abs() < 0.01
+    assert c.distance(0.0, 1_020_000_000) == 0.0
+    assert c.distance(1000.0, 1_030_000_000) == 0.0
+}
