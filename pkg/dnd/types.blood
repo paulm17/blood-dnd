@@ -1,0 +1,110 @@
+// Derived from Pragmatic drag and drop, packages/core/src/internal-types.ts.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated to Blood. Elements became zones with a key, browser-only fields were removed,
+// and an event says whether the drag was cancelled.
+
+/// What a drag is made of: where the pointer is, the drop targets under it, and what has happened.
+///
+/// `S` is the app's data about the thing being dragged and `T` its data about a drop target.
+namespace dnd
+
+/// Modifier keys held down.
+@derive(Copy, Eq)
+pub struct Mods {
+    pub shift: bool = false
+    pub ctrl: bool = false
+    /// Option on a Mac.
+    pub alt: bool = false
+    /// Command on a Mac.
+    pub meta: bool = false
+}
+
+/// The pointer at one moment, in the same space as the zones' rects.
+@derive(Copy, Eq)
+pub struct Input {
+    pub x: f32
+    pub y: f32
+    pub mods: Mods = Mods {}
+}
+
+pub fn Input.at(x: f32, y: f32) -> Input { Input { x, y } }
+
+/// What dropping would do. Refuse a drop by offering nothing, not with an effect.
+@derive(Copy, Eq)
+pub enum Effect {
+    Move
+    Copy
+    Link
+}
+
+/// A place that things might be dropped.
+@derive(Copy, Eq)
+pub struct Zone {
+    /// Tells zones apart. It must stay the same for as long as the zone exists.
+    pub key: u64
+    /// Key of the nearest zone that this one is inside.
+    pub parent: Option<u64> = .None
+    pub rect: Rect
+    /// Zones inside can only be reached within this one's rect, as in a list that scrolls.
+    pub clips: bool = false
+}
+
+/// What a zone answers when something it would take is over it.
+@derive(Copy)
+pub struct Offer<T> {
+    pub data: T
+    pub effect: Effect = .Move
+    /// Stay the target after the pointer leaves, until another takes its place.
+    pub sticky: bool = false
+}
+
+/// A zone that would receive the drop.
+@derive(Copy, Eq)
+pub struct Target<T> {
+    pub key: u64
+    pub data: T
+    pub effect: Effect
+    /// The pointer has left, and it is only a target because it is sticky.
+    pub held: bool = false
+}
+
+/// The pointer and the targets under it.
+@derive(Eq)
+pub struct Location<T> {
+    pub input: Input
+    /// Innermost first.
+    pub targets: Vec<Target<T>> = []
+}
+
+/// The target that a drop would go to first.
+pub fn Location.innermost<T>(l: Location<T>) -> Option<view Target<T>> { l.targets.get_view(0) }
+
+/// Whether the zone is one of the targets, at any depth.
+pub fn Location.is_over<T>(l: Location<T>, key: u64) -> bool {
+    for t in l.targets { if t.key == key { return true } }
+    false
+}
+
+@derive(Copy, Eq)
+pub enum EventKind {
+    Start
+    /// The targets are different zones than before. New data for the same zones doesn't count.
+    TargetChange
+    Move
+    /// The drag is over, however it ended. This is always the last event.
+    Drop
+}
+
+/// Something that happened during a drag.
+@derive(Eq)
+pub struct Event<S, T> {
+    pub kind: EventKind
+    pub source: S
+    /// Where the drag started.
+    pub initial: Location<T>
+    /// The targets as of the last event. Empty for `.Start`.
+    pub previous: Vec<Target<T>>
+    pub current: Location<T>
+    /// With `.Drop`: the drag was called off, not let go.
+    pub cancelled: bool = false
+}

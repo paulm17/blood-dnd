@@ -1,0 +1,15 @@
+namespace dnd.types_tests
+
+priv fn target(key: u64, data: str) -> dnd.Target<str> { dnd.Target { key, data: data.clone(), effect: .Move } }
+
+test "a location knows its innermost target and every zone it is over" {
+    let l = dnd.Location<str> { input: dnd.Input.at(1.0, 2.0), targets: [target(7, "card"), target(3, "column")] }
+    let .Some(first) = l.innermost() else { assert false; return }
+    assert first.data == "card"
+    assert l.is_over(7) && l.is_over(3) && !l.is_over(1)
+}
+
+test "a location with no targets has no innermost one" {
+    let l = dnd.Location<str> { input: dnd.Input.at(0.0, 0.0) }
+    assert l.innermost().is_none() && !l.is_over(0)
+}
