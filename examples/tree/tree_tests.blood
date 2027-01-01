@@ -92,3 +92,23 @@ test "an item can't be put inside itself, and its mark says so" {
     send(mut w, mut a, .Up { x: to.0, y: to.1 })
     assert shape(a) == before
 }
+
+test "the keyboard moves an item past others, into the one before it and out again" {
+    let a = App {}
+    let w = open(mut a)
+    // Tab goes to Fruit, Apples and then Pears.
+    for _ in 0..3 { send(mut w, mut a, .Key { key: .Tab, mods: ui.Mods {} }) }
+    let start = "Fruit .Apples .Pears ..Conference Vegetables .Leeks Bread"
+    let steps: [(ui.KeyIn, str); 8] = [
+        (.Down, start.clone()), (.Right, "Fruit .Apples ..Pears ...Conference Vegetables .Leeks Bread"), (.Up, "Fruit .Apples ..Pears ...Conference Vegetables .Leeks Bread"),
+        (.Left, start), (.Up, "Fruit .Pears ..Conference .Apples Vegetables .Leeks Bread"),
+        (.Left, "Fruit .Apples Pears .Conference Vegetables .Leeks Bread"), (.Left, "Fruit .Apples Pears .Conference Vegetables .Leeks Bread"),
+        (.Down, "Fruit .Apples Vegetables .Leeks Pears .Conference Bread"),
+    ]
+    for i in 0..8 {
+        let (key, want) = steps[i]
+        send(mut w, mut a, .Key { key, mods: ui.Mods { opt: true } })
+        assert shape(a) == want
+    }
+    assert a.s.drag.take_announcement() == .Some("Pears, level 1, row 5 of 7")
+}

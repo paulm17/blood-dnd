@@ -44,6 +44,11 @@ pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> { [dnd.ui.Zone { id: LIST.inde
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     let Msg.Drag { signal } = move msg
+    if signal.step() is .Some(towards) {
+        if beside(s.items, signal.source, towards) is .Some(to) { move_item(mut s, signal.source, to) }
+        say_place(mut s, signal.source)
+        return
+    }
     let items = s.items.clone()
     let events = s.drag.handle(signal) { zone, at, source =>
         let .Some(ix) = find(items, zone.data.item) else { return .None }
@@ -53,7 +58,7 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     }
     for e in events {
         if e.kind != .Drop { continue }
-        if e.current.innermost() is .Some(target) { if !target.data.blocked { move_item(mut s, e.source, target.data) } }
+        if e.current.innermost() is .Some(target) { if !target.data.blocked { move_item(mut s, e.source, target.data); say_place(mut s, e.source) } }
     }
 }
 
@@ -67,6 +72,43 @@ priv fn end_of(items: [Item], ix: u64) -> u64 {
     let at = ix + 1
     while at < items.len() && items[at].level > items[ix].level { at += 1 }
     at
+}
+
+/// The nearest item before the one at `ix` that isn't deeper: the one it follows, or else its parent.
+priv fn before(items: [Item], ix: u64) -> Option<u64> {
+    let at = ix
+    while at > 0 {
+        at -= 1
+        if items[at].level <= items[ix].level { return .Some(at) }
+    }
+    .None
+}
+
+/// Where the keyboard moves an item: up and down past the ones beside it, right into the one before it,
+/// and left out of its parent.
+priv fn beside(items: [Item], id: u64, towards: dnd.Edge) -> Option<Place> {
+    let .Some(ix) = find(items, id) else { return .None }
+    let level = items[ix].level
+    if towards == .Bottom {
+        let next = end_of(items, ix)
+        if next == items.len() || items[next].level != level { return .None }
+        return .Some(Place { item: items[next].id, how: .Below })
+    }
+    let .Some(prev) = before(items, ix) else { return .None }
+    if towards == .Left {
+        if level == 0 { return .None }
+        let parent = prev
+        while items[parent].level >= level { parent -= 1 }
+        return .Some(Place { item: items[parent].id, how: .Below })
+    }
+    if items[prev].level < level { return .None }
+    .Some(Place { item: items[prev].id, how: if towards == .Top { .Above } else { .Reparent { level: level + 1 } } })
+}
+
+/// Tells the screen reader where an item is.
+priv fn say_place(mut s: State, id: u64) {
+    let .Some(ix) = find(s.items, id) else { return }
+    s.drag.announce("${s.items[ix].name}, level ${s.items[ix].level + 1}, row ${ix + 1} of ${s.items.len()}")
 }
 
 priv fn tree_item(items: [Item], ix: u64, rect: dnd.Rect) -> dnd.TreeItem {
@@ -115,6 +157,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 let box = v.open_col_ix(i.id, ui.Box {})
                 row(mut v, t, i.name, i.level, if held { 0.4 } else { 1.0 })
                 v.end(move box)
+                v.describe(ui.SELECTABLE, "${i.name}, level ${i.level + 1}. Alt and an arrow key moves it.")
                 dnd.ui.draggable(mut v, s.drag, i.id) { signal => .Drag { signal } }
             }
         }
