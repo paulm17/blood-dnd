@@ -130,7 +130,12 @@ priv fn move_item(mut s: State, id: u64, to: Place) {
         .Above => (ix, rest[ix].level)
         .Below => (end_of(rest, ix), rest[ix].level)
         .Child => (ix + 1, rest[ix].level + 1)
-        .Reparent(level) => (end_of(rest, ix), level)
+        // After the whole group that it leaves, or last in the item if the level is further in.
+        .Reparent(level) => {
+            let around = ix
+            while rest[around].level > level { around -= 1 }
+            (end_of(rest, around), level)
+        }
     }
     let was = moving[0].level
     let out = rest.slice(0, at)

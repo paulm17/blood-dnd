@@ -112,3 +112,17 @@ test "the keyboard moves an item past others, into the one before it and out aga
     }
     assert a.s.drag.take_announcement() == .Some("Pears, level 1, row 5 of 7")
 }
+
+test "an item that is dragged out of several groups goes after the last of them" {
+    let a = App {}
+    let w = open(mut a)
+    // With Pears first, Conference ends its own group but not that of Fruit.
+    let (pears, above) = (point(w, 3, 150.0, 0.5), point(w, 2, 150.0, 0.1))
+    hold(mut w, mut a, pears, above)
+    send(mut w, mut a, .Up { x: above.0, y: above.1 })
+    assert shape(a) == "Fruit .Pears ..Conference .Apples Vegetables .Leeks Bread"
+    let (bread, left) = (point(w, 7, 150.0, 0.5), point(w, 4, 2.0, 0.8))
+    hold(mut w, mut a, bread, left)
+    send(mut w, mut a, .Up { x: left.0, y: left.1 })
+    assert shape(a) == "Fruit .Pears ..Conference .Apples Bread Vegetables .Leeks"
+}
