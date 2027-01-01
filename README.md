@@ -10,7 +10,7 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 - `pkg/dnd_files` (`dnd.files`): drops files from Finder (macOS only)
 - `examples/files`: two places to drop files
 - `examples/board`: cards that are dragged between two columns, which scroll
-- `examples/gallery`: Atlassian's own examples, in one window with a tree to pick from (in progress)
+- `examples/gallery`: [Atlassian's own examples](examples/gallery/README.md), in one window with a tree to pick from
 - `examples/shots`: saves pictures of the gallery
 - `examples/sortable`: a list whose rows are dragged into order
 - `examples/tree`: a tree whose items are dragged into each other
@@ -38,7 +38,8 @@ blood run files.main
 
 - A zone comes after the one it is inside in the list of zones.
 - A dragged node has to stay in the view. If it goes away, the drag is cancelled.
-- A zone with `clips` is a `scroll` node, and scrolls by itself when something is dragged near its top or bottom.
+- A zone with `clips` is a `scroll` node, and scrolls by itself when something is dragged near its top or bottom. With
+  `reach`, it also does so while the pointer is above or below it.
 - To drag something by a part of it, call `dnd.ui.drag_handle` on that part. `Controller.is_click` tells a click on it
   from a drag, for a button that is also a handle.
 - Alt and an arrow key on a focused draggable sends a signal whose `step()` is a direction. What it moves is up to you.

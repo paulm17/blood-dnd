@@ -34,3 +34,22 @@ test "the arrow keys walk the tree" {
 test "every entry has a title and says what it is" {
     for g in gallery.groups() { for e in g.entries { assert !e.title.is_empty() && !e.about.is_empty() } }
 }
+
+/// The outermost node of each example.
+const OUTERMOST: [str; 14] = ["board", "drawing", "file", "grid", "guidelines", "list", "nested", "resizing", "rows", "table", "teams", "tree", "tutorial", "virtual"]
+
+test "every entry opens from the tree and shows something" {
+    let t = gallery.bench_tests.Bench.open(.Grid)
+    let groups = gallery.groups()
+    for group in 0..groups.len() {
+        for i in 0..groups[group].entries.len() {
+            let row = gallery.Row { group, entry: .Some(i) }
+            gallery.pick(mut t.app.s, row)
+            t.turn()
+            assert t.app.s.chosen == row && t.w.rect_of(gallery.row_id(row)).is_some()
+            let shown = false
+            for name in OUTERMOST { if t.w.rect_of(gallery.EXAMPLE.child(name)) is .Some(r) { shown = r.w > 100.0 && r.h > 50.0 } }
+            assert shown == (groups[group].entries[i].page != .Missing)
+        }
+    }
+}
