@@ -1,0 +1,135 @@
+/// A tree whose items are dragged above, below and into each other, with everything inside them.
+namespace tree
+
+@derive(Eq)
+pub struct Item {
+    pub id: u64
+    pub name: str
+    /// How deep it is. An item's children are those after it that are deeper, up to the first that isn't.
+    pub level: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Place {
+    pub item: u64
+    pub how: dnd.TreeMove = .Child
+    /// It would put an item inside itself.
+    pub blocked: bool = false
+}
+
+/// Items are dragged by id.
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, Place> = dnd.ui.Controller.new<u64, Place>()
+    /// In the order they are shown.
+    pub items: Vec<Item> = first_items()
+}
+
+priv fn first_items() -> Vec<Item> {
+    [
+        Item { id: 1, name: "Fruit" }, Item { id: 2, name: "Apples", level: 1 }, Item { id: 3, name: "Pears", level: 1 },
+        Item { id: 4, name: "Conference", level: 2 }, Item { id: 5, name: "Vegetables" }, Item { id: 6, name: "Leeks", level: 1 },
+        Item { id: 7, name: "Bread" },
+    ]
+}
+
+@derive(Copy)
+pub enum Msg { Drag { signal: dnd.ui.Signal<u64> } }
+
+/// Points that each level is indented by.
+priv const INDENT: f32 = 24.0
+
+priv const LIST: ui.Id = ui.Id.root().child("window").child("list")
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> { [dnd.ui.Zone { id: LIST.index(i.id), data: Place { item: i.id } } for i in s.items] }
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    let Msg.Drag { signal } = move msg
+    let items = s.items.clone()
+    let events = s.drag.handle(signal) { zone, at, source =>
+        let .Some(ix) = find(items, zone.data.item) else { return .None }
+        let .Some(from) = find(items, source) else { return .None }
+        let how = dnd.tree_move(tree_item(items, ix, zone.rect), at)
+        .Some(dnd.Offer { data: Place { item: zone.data.item, how, blocked: ix >= from && ix < end_of(items, from) } })
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        if e.current.innermost() is .Some(target) { if !target.data.blocked { move_item(mut s, e.source, target.data) } }
+    }
+}
+
+priv fn find(items: [Item], id: u64) -> Option<u64> {
+    for i in 0..items.len() { if items[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The index after the last item inside the one at `ix`.
+priv fn end_of(items: [Item], ix: u64) -> u64 {
+    let at = ix + 1
+    while at < items.len() && items[at].level > items[ix].level { at += 1 }
+    at
+}
+
+priv fn tree_item(items: [Item], ix: u64, rect: dnd.Rect) -> dnd.TreeItem {
+    let level = items[ix].level
+    let next = if ix + 1 < items.len() { items[ix + 1].level } else { 0 }
+    let mode: dnd.TreeMode = if next > level { .Expanded } else if next < level { .LastInGroup } else { .Standard }
+    dnd.TreeItem { rect, level, indent: INDENT, mode }
+}
+
+/// Moves an item and everything in it.
+priv fn move_item(mut s: State, id: u64, to: Place) {
+    let .Some(from) = find(s.items, id) else { return }
+    let end = end_of(s.items, from)
+    let moving = s.items.slice(from, end)
+    let rest = s.items.slice(0, from)
+    for i in end..s.items.len() { rest.push(s.items[i].clone()) }
+    let .Some(ix) = find(rest, to.item) else { return }
+    let (at, level): (u64, u64) = match to.how {
+        .Above => (ix, rest[ix].level)
+        .Below => (end_of(rest, ix), rest[ix].level)
+        .Child => (ix + 1, rest[ix].level + 1)
+        .Reparent(level) => (end_of(rest, ix), level)
+    }
+    let was = moving[0].level
+    let out = rest.slice(0, at)
+    for m in moving { out.push(Item { id: m.id, name: m.name.clone(), level: m.level - was + level }) }
+    for i in at..rest.len() { out.push(rest[i].clone()) }
+    s.items = move out
+}
+
+pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
+    let .Some(at) = s.drag.location() else { return [] }
+    let .Some(target) = at.innermost() else { return [] }
+    let .Some(ix) = find(s.items, target.data.item) else { return [] }
+    let item = tree_item(s.items, ix, dnd.Rect.new(0.0, 0.0, 0.0, 0.0))
+    [dnd.ui.Mark.from_tree_move(target.key, item, target.data.how, target.data.blocked)]
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.light()
+    let page = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets { left: 24.0, top: 48.0, right: 24.0, bottom: 24.0 } })
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.col("list", ui.Box { h: .Fill, style: page }) { mut v =>
+            for i in s.items {
+                let held = s.drag.source() == .Some(i.id)
+                let box = v.open_col_ix(i.id, ui.Box {})
+                row(mut v, t, i.name, i.level, if held { 0.4 } else { 1.0 })
+                v.end(move box)
+                dnd.ui.draggable(mut v, s.drag, i.id) { signal => .Drag { signal } }
+            }
+        }
+        let look = dnd.ui.Look { color: t.accent, blocked: ui.Color { r: 0.7, g: 0.1, b: 0.1, a: 1.0 } }
+        dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v =>
+            if s.drag.source() is .Some(id) {
+                if find(s.items, id) is .Some(ix) { row(mut v, t, s.items[ix].name, s.items[ix].level, 0.8) }
+            }
+        }
+    }
+}
+
+priv fn row(mut v: ui.View<Msg>, t: ui.Theme, name: str, level: u64, opacity: f32) {
+    let pad = ui.Insets { left: 8.0 + level.to_f32() * INDENT, top: 8.0, right: 8.0, bottom: 8.0 }
+    let look = v.style(ui.Style { pad, opacity })
+    let ink = v.style(ui.Style { color: .Some(t.text) })
+    v.col("row", ui.Box { style: look }) { mut v => v.text("name", name, ink) }
+}

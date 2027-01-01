@@ -1,0 +1,94 @@
+namespace tree.tree_tests
+
+priv struct App { s: tree.State = tree.State {} }
+
+impl ui.App<tree.Msg> for App {
+    fn draw(a: App, mut v: ui.View<tree.Msg>) { tree.draw(a.s, mut v) }
+    fn on(mut a: App, msg: tree.Msg, mut c: ui.Cmds<tree.Msg>) { tree.on(mut a.s, msg, mut c) }
+}
+
+priv fn turn(mut w: ui.Scene<tree.Msg>, mut a: App) {
+    w.invalidate()
+    for _ in 0..2 {
+        let shell = ui.FakeShell {}
+        let _ = w.step(a, mut shell, ui.OutlineText {})
+    }
+    let places = tree.zones(a.s)
+    if a.s.drag.sync(w, places) is .Some(signal) {
+        let cmds = ui.Cmds.new<tree.Msg>()
+        tree.on(mut a.s, .Drag { signal }, mut cmds)
+    }
+}
+
+priv fn send(mut w: ui.Scene<tree.Msg>, mut a: App, what: ui.Input) {
+    w.input(mut a, what)
+    turn(mut w, mut a)
+}
+
+/// A point in a row: `x` from the left, and `part` of the way down.
+priv fn point(w: ui.Scene<tree.Msg>, row: u64, x: f32, part: f32) -> (f32, f32) {
+    let .Some(r) = w.rect_of(ui.Id.root().child("window").child("list").index(row)) else { return (0.0, 0.0) }
+    (r.x + x, r.y + r.h * part)
+}
+
+priv fn hold(mut w: ui.Scene<tree.Msg>, mut a: App, from: (f32, f32), to: (f32, f32)) {
+    send(mut w, mut a, .Move { x: from.0, y: from.1 })
+    send(mut w, mut a, .Down { x: from.0, y: from.1 })
+    send(mut w, mut a, .Move { x: to.0, y: to.1 })
+}
+
+priv fn open(mut a: App) -> ui.Scene<tree.Msg> {
+    let w = ui.Scene.open<tree.Msg>(256, 360.0, 420.0)
+    turn(mut w, mut a)
+    w
+}
+
+/// The tree as names with a dot for each level.
+priv fn shape(a: App) -> str {
+    let out: Vec<str> = []
+    for i in a.s.items {
+        let line = ""
+        for _ in 0..i.level { line.push(".") }
+        line.push(i.name)
+        out.push(move line)
+    }
+    std.text.join(out, " ")
+}
+
+/// Drags an item to a point in another.
+priv fn drag(mut a: App, id: u64, to: u64, x: f32, part: f32) {
+    let w = open(mut a)
+    let (from, end) = (point(w, id, 150.0, 0.5), point(w, to, x, part))
+    hold(mut w, mut a, from, end)
+    send(mut w, mut a, .Up { x: end.0, y: end.1 })
+}
+
+test "an item goes above, below or into another, and takes what is in it along" {
+    let a = App {}
+    drag(mut a, 7, 1, 150.0, 0.1)
+    assert shape(a) == "Bread Fruit .Apples .Pears ..Conference Vegetables .Leeks"
+    drag(mut a, 3, 6, 150.0, 0.5)
+    assert shape(a) == "Bread Fruit .Apples Vegetables .Leeks ..Pears ...Conference"
+    drag(mut a, 2, 7, 150.0, 0.9)
+    assert shape(a) == "Bread Apples Fruit Vegetables .Leeks ..Pears ...Conference"
+}
+
+test "left of the last item in a group, an item moves out to the level under the pointer" {
+    let a = App {}
+    drag(mut a, 2, 4, 5.0, 0.9)
+    assert shape(a) == "Fruit .Pears ..Conference Apples Vegetables .Leeks Bread"
+    let b = App {}
+    drag(mut b, 7, 4, 30.0, 0.9)
+    assert shape(b) == "Fruit .Apples .Pears ..Conference .Bread Vegetables .Leeks"
+}
+
+test "an item can't be put inside itself, and its mark says so" {
+    let a = App {}
+    let before = shape(a)
+    let w = open(mut a)
+    let (from, to) = (point(w, 1, 150.0, 0.5), point(w, 3, 150.0, 0.5))
+    hold(mut w, mut a, from, to)
+    assert tree.marks(a.s)[0].blocked
+    send(mut w, mut a, .Up { x: to.0, y: to.1 })
+    assert shape(a) == before
+}

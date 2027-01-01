@@ -1,0 +1,89 @@
+/// A list whose rows are dragged into order.
+namespace sortable
+
+/// Rows are dragged by their text, which is different for each.
+pub struct State {
+    pub drag: dnd.ui.Controller<str, Place> = dnd.ui.Controller.new<str, Place>()
+    pub rows: Vec<str> = ["Buy milk", "Call Sam", "Water the plants", "Fix the bike", "Read a book", "Write to Kim"]
+}
+
+/// Beside a row.
+@derive(Copy, Eq)
+pub struct Place {
+    pub row: u64
+    pub edge: Option<dnd.Edge> = .None
+}
+
+pub enum Msg { Drag { signal: dnd.ui.Signal<str> } }
+
+priv const LIST: ui.Id = ui.Id.root().child("window").child("list")
+
+/// A row's place in the list is also its id, as rows only move when nothing is dragged.
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> { [dnd.ui.Zone { id: LIST.index(i), data: Place { row: i } } for i in 0..s.rows.len()] }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let Msg.Drag { signal } = move msg
+    if signal.step() is .Some(towards) {
+        let .Some(from) = find(s, signal.source) else { return }
+        let to = if towards == .Top && from > 0 { from - 1 } else if towards == .Bottom { std.num.min(from + 1, s.rows.len() - 1) } else { from }
+        move_row(mut s, from, to)
+        cmds.focus(LIST.index(to))
+        return
+    }
+    let events = s.drag.handle(signal) { zone, at, _row =>
+        .Some(dnd.Offer { data: Place { edge: dnd.closest_edge(zone.rect, at, [.Top, .Bottom]), ..zone.data }, sticky: true })
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        let .Some(from) = find(s, e.source) else { continue }
+        if e.current.innermost() is .Some(target) { move_row(mut s, from, dnd.landing_index(from, target.data.row, target.data.edge)) }
+    }
+}
+
+priv fn find(s: State, row: str) -> Option<u64> {
+    for i in 0..s.rows.len() { if s.rows[i] == row { return .Some(i) } }
+    .None
+}
+
+priv fn move_row(mut s: State, from: u64, to: u64) {
+    dnd.reorder(mut s.rows, from, to)
+    s.drag.announce("${s.rows[to]}, ${to + 1} of ${s.rows.len()}")
+}
+
+/// A line where the row would go, unless it would stay where it is.
+pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
+    let .Some(at) = s.drag.location() else { return [] }
+    let .Some(target) = at.innermost() else { return [] }
+    let .Some(row) = s.drag.source() else { return [] }
+    let .Some(from) = find(s, row) else { return [] }
+    let .Some(edge) = target.data.edge else { return [] }
+    if dnd.landing_index(from, target.data.row, .Some(edge)) == from { return [] }
+    [dnd.ui.Mark { key: target.key, kind: .Line { edge, gap: 0.0 } }]
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.light()
+    let page = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets { left: 24.0, top: 48.0, right: 24.0, bottom: 24.0 } })
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.col("list", ui.Box { h: .Fill, style: page }) { mut v =>
+            for i in 0..s.rows.len() {
+                let held = s.drag.source() == .Some(s.rows[i].clone())
+                let box = v.open_col_ix(i, ui.Box {})
+                row(mut v, t, s.rows[i], if held { 0.4 } else { 1.0 })
+                v.end(move box)
+                v.describe(ui.SELECTABLE, "${s.rows[i]}. Alt and the up or down arrow moves it.")
+                dnd.ui.draggable(mut v, s.drag, s.rows[i]) { signal => .Drag { signal: signal.clone() } }
+            }
+        }
+        let look = dnd.ui.Look { color: t.accent, blocked: t.border }
+        dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v =>
+            if s.drag.source() is .Some(text) { row(mut v, t, text, 0.9) }
+        }
+    }
+}
+
+priv fn row(mut v: ui.View<Msg>, t: ui.Theme, text: str, opacity: f32) {
+    let look = v.style(ui.Style { bg: .Some(t.surface), border: .Some(t.border), border_w: 1.0, pad: ui.Insets.all(10.0), opacity })
+    let ink = v.style(ui.Style { color: .Some(t.text) })
+    v.col("row", ui.Box { style: look }) { mut v => v.text("text", text, ink) }
+}

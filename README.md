@@ -7,15 +7,18 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 
 - `pkg/dnd`: the logic, with no UI dependency
 - `pkg/dnd_ui` (`dnd.ui`): connects it to Blood's `ui` package
-
 - `pkg/dnd_files` (`dnd.files`): drops files from Finder (macOS only)
 - `examples/files`: two places to drop files
-- `examples/board`: cards that are dragged between two columns
+- `examples/board`: cards that are dragged between two columns, which scroll
+- `examples/sortable`: a list whose rows are dragged into order
+- `examples/tree`: a tree whose items are dragged into each other
 
 ## Try it
 
 ```sh
 blood run board.main
+blood run sortable.main
+blood run tree.main
 blood run files.main
 ```
 
@@ -35,6 +38,7 @@ blood run files.main
 - A zone with `clips` is a `scroll` node, and scrolls by itself when something is dragged near its top or bottom.
 - Alt and an arrow key on a focused draggable sends a signal whose `step()` is a direction. What it moves is up to you.
 - `Controller.announce` has the screen reader say something, such as where an item went.
+- `dnd.closest_edge`, `dnd.landing_index` and `dnd.reorder` are for lists, and `dnd.tree_move` for trees.
 - To show the drag, call `dnd.ui.layer` last in a `stack` that fills the window.
 - `sync_window` uses `Runner.take_slot`, which Blood calls internal, and `Scene.eph`, which it doesn't document. A
   Blood update could break either.
@@ -54,4 +58,4 @@ blood check && blood lint && blood test
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE), and [NOTICE](NOTICE) for what comes from Atlassian.
+Apache-2.0. See [LICENSE](LICENSE), and [NOTICE](NOTICE) for what comes from Atlassian and others.

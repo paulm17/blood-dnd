@@ -13,6 +13,7 @@ priv struct Monitor<S, T> {
     active: bool = false
 }
 
+/// Listeners that hear about every drag, wherever it goes.
 pub struct Monitors<S, T> {
     priv entries: Vec<Monitor<S, T>> = []
     priv next_id: u64 = 1

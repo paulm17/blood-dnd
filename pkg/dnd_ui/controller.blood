@@ -66,6 +66,7 @@ priv struct Press<S> {
     rect: dnd.Rect
 }
 
+/// Follows the drags of a window. `S` is the data of what is dragged, and `T` that of a zone.
 pub struct Controller<S, T> {
     priv drag: dnd.Drag<S, T>
     priv press: Option<Press<S>> = .None

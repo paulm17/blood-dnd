@@ -1,0 +1,77 @@
+namespace sortable.sortable_tests
+
+priv struct App { s: sortable.State = sortable.State {} }
+
+impl ui.App<sortable.Msg> for App {
+    fn draw(a: App, mut v: ui.View<sortable.Msg>) { sortable.draw(a.s, mut v) }
+    fn on(mut a: App, msg: sortable.Msg, mut c: ui.Cmds<sortable.Msg>) { sortable.on(mut a.s, msg.clone(), mut c) }
+}
+
+priv fn turn(mut w: ui.Scene<sortable.Msg>, mut a: App) {
+    w.invalidate()
+    for _ in 0..2 {
+        let shell = ui.FakeShell {}
+        let _ = w.step(a, mut shell, ui.OutlineText {})
+    }
+    let places = sortable.zones(a.s)
+    if a.s.drag.sync(w, places) is .Some(signal) {
+        let cmds = ui.Cmds.new<sortable.Msg>()
+        sortable.on(mut a.s, .Drag { signal }, mut cmds)
+    }
+}
+
+priv fn send(mut w: ui.Scene<sortable.Msg>, mut a: App, what: ui.Input) {
+    w.input(mut a, what)
+    turn(mut w, mut a)
+}
+
+/// A point in a row: `x` from the left, and `part` of the way down.
+priv fn point(w: ui.Scene<sortable.Msg>, row: u64, x: f32, part: f32) -> (f32, f32) {
+    let .Some(r) = w.rect_of(ui.Id.root().child("window").child("list").index(row)) else { return (0.0, 0.0) }
+    (r.x + x, r.y + r.h * part)
+}
+
+priv fn hold(mut w: ui.Scene<sortable.Msg>, mut a: App, from: (f32, f32), to: (f32, f32)) {
+    send(mut w, mut a, .Move { x: from.0, y: from.1 })
+    send(mut w, mut a, .Down { x: from.0, y: from.1 })
+    send(mut w, mut a, .Move { x: to.0, y: to.1 })
+}
+
+priv fn open(mut a: App) -> ui.Scene<sortable.Msg> {
+    let w = ui.Scene.open<sortable.Msg>(256, 360.0, 420.0)
+    turn(mut w, mut a)
+    w
+}
+
+test "a row lands beside the one it is dropped on, and no line shows where it wouldn't move" {
+    let a = App {}
+    let w = open(mut a)
+    let (from, to) = (point(w, 0, 100.0, 0.5), point(w, 2, 100.0, 0.9))
+    hold(mut w, mut a, from, to)
+    assert sortable.marks(a.s).len() == 1
+    send(mut w, mut a, .Up { x: to.0, y: to.1 })
+    assert a.s.rows[0] == "Call Sam" && a.s.rows[2] == "Buy milk" && a.s.rows.len() == 6
+    let (again, same) = (point(w, 2, 100.0, 0.5), point(w, 3, 100.0, 0.1))
+    hold(mut w, mut a, again, same)
+    assert sortable.marks(a.s).is_empty()
+    send(mut w, mut a, .Up { x: same.0, y: same.1 })
+    assert a.s.rows[2] == "Buy milk"
+}
+
+test "a row stays the target when the pointer leaves the list" {
+    let a = App {}
+    let w = open(mut a)
+    let (from, over) = (point(w, 0, 100.0, 0.5), point(w, 5, 100.0, 0.9))
+    hold(mut w, mut a, from, over)
+    send(mut w, mut a, .Move { x: 5.0, y: 410.0 })
+    send(mut w, mut a, .Up { x: 5.0, y: 410.0 })
+    assert a.s.rows[5] == "Buy milk"
+}
+
+test "the keyboard moves a row and the focus goes with it" {
+    let a = App {}
+    let w = open(mut a)
+    send(mut w, mut a, .Key { key: .Tab, mods: ui.Mods {} })
+    for _ in 0..2 { send(mut w, mut a, .Key { key: .Down, mods: ui.Mods { opt: true } }) }
+    assert a.s.rows[2] == "Buy milk" && a.s.drag.take_announcement() == .Some("Buy milk, 3 of 6")
+}

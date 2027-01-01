@@ -10,6 +10,7 @@
 /// ```
 namespace dnd.files
 
+/// What `next` needs. Provide it in `main`.
 pub extern service Drops {
     priv fn news(accept: u32) -> u32 = "blood_dnd_drop_news";
     priv fn x() -> f64 = "blood_dnd_drop_x";

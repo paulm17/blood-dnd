@@ -18,6 +18,7 @@ priv struct Active<S, T> {
     current: Location<T>
 }
 
+/// One drag at a time, from start to drop. It has no idea of windows or nodes.
 pub struct Drag<S, T> { priv active: Option<Active<S, T>> = .None }
 
 pub fn Drag.new<S, T>() -> Drag<S, T> { Drag {} }
