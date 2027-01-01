@@ -1,0 +1,28 @@
+namespace gallery.file_tests
+
+priv fn send(mut t: gallery.bench_tests.Bench, gesture: dnd.ui.Gesture, at: (f32, f32)) {
+    let signal = dnd.ui.Signal.from_outside<u64>(gesture, 2, dnd.Input.at(at.0, at.1))
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    gallery.on(mut t.app.s, .File { msg: .Drag { signal } }, mut cmds)
+    t.turn()
+}
+
+test "files wait to be loaded if they are dropped on the zone, and only there" {
+    let t = gallery.bench_tests.Bench.open(.File)
+    let inside = t.middle(gallery.file.ZONE)
+    let places: [(f32, f32); 2] = [(600.0, 700.0), inside]
+    for at in places {
+        t.app.s.file.held = ["/a.png", "/b.txt"]
+        send(mut t, .Hover, at)
+        assert t.app.s.file.drag.is_dragging() && t.app.s.file.drag.has_target() == (at == inside)
+        send(mut t, .Release, at)
+        assert t.app.s.file.todo.len() == if at == inside { 2 } else { 0 }
+        assert t.app.s.file.held.is_empty() && !t.app.s.file.drag.is_dragging()
+    }
+}
+
+test "the button asks for files" {
+    let t = gallery.bench_tests.Bench.open(.File)
+    t.drag([t.middle(gallery.file.ZONE.child("choose"))])
+    assert t.app.s.file.choosing
+}

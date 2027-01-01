@@ -1,0 +1,34 @@
+/// Chooses and loads pictures. macOS only: elsewhere there are none.
+namespace gallery
+
+/// Provide it in `main`.
+pub extern service Pictures {
+    priv fn choose() -> u64 = "blood_gallery_choose";
+    priv fn chosen(mut out: [u8]) = "blood_gallery_chosen";
+    priv fn file_size(path: [u8]) -> u64 = "blood_gallery_file_size";
+    priv fn load(path: [u8], width: u32, mut out: [u8]) -> u32 = "blood_gallery_load";
+}
+
+/// Asks for pictures, and returns the paths once that window is closed.
+pub fn choose_pictures() -> Vec<str> needs { Pictures } {
+    let bytes = Vec.filled<u8>(Pictures.choose(), 0)
+    Pictures.chosen(mut bytes)
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..bytes.len() {
+        if bytes[i] != 0 { continue }
+        let path = try std.text.from_utf8_slice(bytes[from..i])
+        if path is .Ok(path) { out.push(path.clone()) }
+        from = i + 1
+    }
+    out
+}
+
+pub fn picture_bytes(path: str) -> u64 needs { Pictures } { Pictures.file_size(std.bytes.of_str(path)) }
+
+/// The picture's pixels, four bytes each, cut to this size. `.None` if the file isn't a picture.
+pub fn load_picture(path: str, width: u32, height: u32) -> Option<Vec<u8>> needs { Pictures } {
+    let out = Vec.filled<u8>(width.to_u64() * height.to_u64() * 4, 0)
+    if Pictures.load(std.bytes.of_str(path), width, mut out) == 0 { return .None }
+    .Some(out)
+}

@@ -24,6 +24,7 @@ pub struct State {
     pub table: gallery.table.State = gallery.table.State {}
     pub legacy: gallery.tree.State = gallery.tree.State { legacy: true }
     pub tree: gallery.tree.State = gallery.tree.State {}
+    pub file: gallery.file.State = gallery.file.State {}
     pub grid: gallery.grid.State = gallery.grid.State {}
 }
 
@@ -38,6 +39,7 @@ pub enum Msg {
     Table { msg: gallery.table.Msg }
     Legacy { msg: gallery.tree.Msg }
     Tree { msg: gallery.tree.Msg }
+    File { msg: gallery.file.Msg }
     Grid { msg: gallery.grid.Msg }
 }
 
@@ -76,6 +78,8 @@ pub fn pick(mut s: State, row: Row) {
         .Table => s.table = gallery.table.State {}
         .Legacy => s.legacy = gallery.tree.State { legacy: true }
         .Tree => s.tree = gallery.tree.State {}
+        // It keeps its pictures, as the window does.
+        .File => {}
         .Grid => s.grid = gallery.grid.State {}
         .Missing => {}
     }
@@ -95,6 +99,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Table(inner) => cmds.scope({ move m => Msg.Table { msg: move m } }) { mut c => gallery.table.on(mut s.table, inner, mut c) }
         .Legacy(inner) => cmds.scope({ move m => Msg.Legacy { msg: move m } }) { mut c => gallery.tree.on(mut s.legacy, inner, mut c) }
         .Tree(inner) => cmds.scope({ move m => Msg.Tree { msg: move m } }) { mut c => gallery.tree.on(mut s.tree, inner, mut c) }
+        .File(inner) => cmds.scope({ move m => Msg.File { msg: move m } }) { mut c => gallery.file.on(mut s.file, inner, mut c) }
         .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
     }
 }
@@ -131,6 +136,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             .Table => v.scope("layer", { move m: gallery.table.Msg => Msg.Table { msg: move m } }) { mut v => gallery.table.layer(s.table, mut v) }
             .Legacy => v.scope("layer", { move m: gallery.tree.Msg => Msg.Legacy { msg: move m } }) { mut v => gallery.tree.layer(s.legacy, mut v) }
             .Tree => v.scope("layer", { move m: gallery.tree.Msg => Msg.Tree { msg: move m } }) { mut v => gallery.tree.layer(s.tree, mut v) }
+            .File => v.scope("layer", { move m: gallery.file.Msg => Msg.File { msg: move m } }) { mut v => gallery.file.layer(s.file, mut v) }
             .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
             .Missing => {}
         }
@@ -198,13 +204,16 @@ priv fn example(mut v: ui.View<Msg>, s: State) {
         .Table => v.scope("scope", { move m: gallery.table.Msg => Msg.Table { msg: move m } }) { mut v => gallery.table.draw(s.table, mut v) }
         .Legacy => v.scope("scope", { move m: gallery.tree.Msg => Msg.Legacy { msg: move m } }) { mut v => gallery.tree.draw(s.legacy, mut v) }
         .Tree => v.scope("scope", { move m: gallery.tree.Msg => Msg.Tree { msg: move m } }) { mut v => gallery.tree.draw(s.tree, mut v) }
+        .File => v.scope("scope", { move m: gallery.file.Msg => Msg.File { msg: move m } }) { mut v => gallery.file.draw(s.file, mut v) }
         .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
         .Missing => {}
     }
 }
 
 /// Call after each turn of the window loop. A message that it returns has to be sent.
-pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg> needs { ui.WindowHost } {
+pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg> needs { ui.WindowHost, dnd.files.Drops, Pictures } {
+    // Other examples don't take files, and the pointer shows that.
+    if s.page() != .File { let _ = dnd.files.next(false) }
     match s.page() {
         .List => {
             let zones = gallery.list.zones(s.list)
@@ -241,6 +250,7 @@ pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg>
             let .Some(signal) = s.tree.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
             .Some(.Tree { msg: .Drag { signal } })
         }
+        .File => sync_file(mut s, mut r)
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
@@ -248,4 +258,20 @@ pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg>
         }
         .Missing => .None
     }
+}
+
+priv fn sync_file(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg> needs { ui.WindowHost, dnd.files.Drops, Pictures } {
+    let zones = gallery.file.zones(s.file)
+    if s.file.drag.sync_window(mut r, ui.app.MAIN, zones) is .Some(signal) { return .Some(.File { msg: .Drag { signal } }) }
+    let news = dnd.files.next(s.file.drag.has_target())
+    match news { .Over { paths, .. } => s.file.held = paths.clone(), .Dropped { paths, .. } => s.file.held = paths.clone(), _ => {} }
+    if (move news).to_signal({ paths => paths.len() }) is .Some(signal) { return .Some(.File { msg: .Drag { signal } }) }
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return .None }
+    let .Some(slot) = r.take_slot(ix) else { return .None }
+    let added = gallery.file.work(mut s.file, mut slot.sh)
+    r.restore_slot(ix, move slot)
+    if !added { return .None }
+    // There may be more to load.
+    r.wake_now()
+    .Some(.File { msg: .Added })
 }

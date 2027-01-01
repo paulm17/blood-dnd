@@ -5,7 +5,7 @@ pub const HEIGHT: f32 = 760.0
 
 /// Opens the window. Returns `0` on a clean exit, `2` if it couldn't be opened.
 pub fn main() -> u8 {
-    provide { ui.WindowHost } {
+    provide { ui.WindowHost, dnd.files.Drops, Pictures } {
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let s = State {}

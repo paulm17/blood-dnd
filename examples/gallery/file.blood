@@ -1,0 +1,137 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/file.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. Pictures fade in without a blur, and the border isn't dashed.
+
+/// A place to drop pictures from Finder, which shows them.
+namespace gallery.file
+
+/// Files are dragged as a count, and there is one place to drop them.
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, ()> = dnd.ui.Controller.new<u64, ()>()
+    /// Paths of what is held over the window.
+    pub held: Vec<str> = []
+    /// Paths that are still to be loaded.
+    pub todo: Vec<str> = []
+    pub uploads: Vec<Upload> = []
+    /// The button was clicked, and the window for choosing files isn't open yet.
+    pub choosing: bool = false
+}
+
+pub struct Upload {
+    pub name: str
+    pub bytes: u64
+    pub image: ui.ImageId
+    /// It has been drawn once, so it can fade in.
+    pub ready: bool = false
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<u64> }
+    Choose
+    /// A picture was added to the end.
+    Added
+    Ready { index: u64 }
+}
+
+const WIDTH: f32 = 216.0
+const HEIGHT: f32 = 340.0
+const COLUMNS: u64 = 3
+
+const ZONE: ui.Id = gallery.EXAMPLE.child("file").child("zone")
+
+pub fn zones(_s: State) -> Vec<dnd.ui.Zone<()>> { [dnd.ui.Zone { id: ZONE, data: () }] }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Drag(signal) => {
+            let events = s.drag.handle(signal) { _zone, _at, count => if count == 0 { .None } else { .Some(dnd.Offer { data: (), effect: .Copy }) } }
+            for e in events {
+                if e.kind != .Drop { continue }
+                if e.current.innermost().is_some() { for path in s.held { s.todo.push(path.clone()) } }
+                s.held.clear()
+            }
+        }
+        .Choose => s.choosing = true
+        .Added => if s.uploads.len() > 0 { cmds.after(std.time.millis(100), .Ready { index: s.uploads.len() - 1 }) }
+        .Ready(index) => if index < s.uploads.len() { s.uploads[index].ready = true }
+    }
+}
+
+/// Does what needs the window: asks for files, and loads one picture. Returns whether there is a new one.
+/// What isn't a picture is left out.
+pub fn work(mut s: State, mut window: ui.Window) -> bool needs { ui.WindowHost, gallery.Pictures } {
+    if s.choosing {
+        s.choosing = false
+        for path in gallery.choose_pictures() { s.todo.push(path.clone()) }
+    }
+    while !s.todo.is_empty() {
+        let path = s.todo[0].clone()
+        s.todo = s.todo.slice(1, s.todo.len())
+        // Two pixels for each point.
+        let (w, h) = (WIDTH.to_u32() * 2, HEIGHT.to_u32() * 2)
+        let .Some(pixels) = gallery.load_picture(path, w, h) else { continue }
+        let parts = path.split("/")
+        s.uploads.push(Upload { name: parts[parts.len() - 1].clone(), bytes: gallery.picture_bytes(path), image: window.upload_image(pixels, w.to_u64(), h.to_u64()) })
+        return true
+    }
+    false
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.scroll("file", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
+        zone(mut v, s)
+        let rows = (s.uploads.len() + COLUMNS - 1) / COLUMNS
+        for r in 0..rows {
+            v.row_ix(r, ui.Box { h: .Hug, gap: 8.0, justify: .Center }) { mut v =>
+                for i in r * COLUMNS..std.num.min((r + 1) * COLUMNS, s.uploads.len()) { upload(mut v, s.uploads[i], i) }
+            }
+        }
+    }
+}
+
+priv fn zone(mut v: ui.View<Msg>, s: State) {
+    let over = s.drag.has_target()
+    let style = v.style(ui.Style {
+        bg: .Some(if over { ui.Color.from_rgb(0xCCE0FF, 1.0) } else { gallery.sunken() }), radius: 4.0, pad: ui.Insets.xy(32.0, 48.0)
+        border: .Some(if s.drag.is_dragging() { gallery.brand() } else { ui.Color.clear() }), border_w: 2.0
+    })
+    let color = if over { gallery.brand() } else { gallery.faint_ink() }
+    let text = v.style(ui.Style { color: .Some(color), font: ui.Font.sized(20.0, ui.FACE_MEDIUM) })
+    v.col("zone", ui.Box { h: .Hug, gap: 24.0, align: .Center, style }) { mut v =>
+        v.row("words", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.text("text", "Drop some images on me!", text)
+            v.system_symbol("image", "photo", 24.0, 18.0, ui.FACE_REGULAR, .Color { color })
+        }
+        let button = v.style(ui.Style {
+            bg: .Some(gallery.white()), hover_bg: .Some(gallery.hover()), color: .Some(gallery.ink()), border: .Some(gallery.line()), border_w: 1.0
+            font: ui.Font.sized(14.0, ui.FACE_MEDIUM), radius: 4.0, pad: ui.Insets.xy(12.0, 7.0)
+        })
+        v.button_box("choose", "Select images", .Hug, .Fixed(32.0), button, .Choose)
+    }
+}
+
+priv fn upload(mut v: ui.View<Msg>, u: Upload, index: u64) {
+    v.stack_ix(index, ui.Box { w: .Fixed(WIDTH), h: .Fixed(HEIGHT) }) { mut v =>
+        let shown = std.num.clamp(v.spring("shown", if u.ready { 1.0 } else { 0.0 }, motion.DRIFT), 0.0, 1.0)
+        let frame = v.style(ui.Style { radius: 16.0, clip_children: true, opacity: shown })
+        v.stack("frame", ui.Box { h: .Fill, style: frame }) { mut v =>
+            v.image("image", ui.Size { w: WIDTH, h: HEIGHT }, u.image)
+            v.col("over", ui.Box { h: .Fill }) { mut v =>
+                v.spacer("space", .Fill, .Fill)
+                let glass = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(gallery.white(), 0.5)), pad: ui.Insets.all(8.0) })
+                let text = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+                v.row("about", ui.Box { h: .Hug, gap: 8.0, style: glass }) { mut v =>
+                    let cut = v.style(ui.Style { clip_children: true })
+                    v.row("name", ui.Box { h: .Fixed(18.0), style: cut }) { mut v => v.text("text", u.name, text) }
+                    v.text("size", "${(u.bytes + 500) / 1000}kB", text)
+                }
+            }
+        }
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    // Finder draws the preview.
+    dnd.ui.layer(mut v, s.drag, [], gallery.drop_look()) { _v => }
+}

@@ -4,9 +4,9 @@ namespace shots
 /// `blood run shots.main -- FILE.png TITLE [X,Y ...]` draws the example with that title. The mouse
 /// button goes down at the first point and is held while the mouse goes to the others. A `-` instead
 /// of a point lets go, and the next point presses again. `~40` scrolls down by 40 what is under the
-/// mouse. Returns `0` if the picture was saved.
+/// mouse. `+/a/b.png` gives the File example a picture. Returns `0` if the picture was saved.
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host } {
+    provide { ui.WindowHost, std.sys.Host, dnd.files.Drops, gallery.Pictures } {
         let args = std.os.args()
         if args.len() < 2 { return 1 }
         let s = gallery.State {}
@@ -30,6 +30,8 @@ pub fn main() -> u8 {
                 if args[at] == "-" {
                     let _ = ui.WindowHost.post_event(host, ui.engine.EV_UP.to_u64(), 0, last.0, last.1)
                     held = false
+                } else if args[at].starts_with("+") {
+                    s.file.todo.push(args[at][1..args[at].len()].clone())
                 } else if args[at].starts_with("~") {
                     let by: Option<i64> = try std.num.parse_i64(args[at][1..args[at].len()])
                     let .Some(by) = by else { return 1 }
