@@ -1,0 +1,69 @@
+namespace dnd.monitor_tests
+
+priv fn any(_source: str, _initial: dnd.Location<u64>) -> bool { true }
+
+priv fn cards(source: str, _initial: dnd.Location<u64>) -> bool { source == "card" }
+
+priv fn event(kind: dnd.EventKind, source: str) -> dnd.Event<str, u64> {
+    let at = dnd.Location<u64> { input: dnd.Input.at(0.0, 0.0) }
+    dnd.Event { kind, source: source.clone(), initial: at.clone(), previous: [], current: at.clone() }
+}
+
+/// Ids of the monitors that were told.
+priv fn told(mut m: dnd.Monitors<str, u64>, kind: dnd.EventKind, source: str = "card") -> Vec<u64> {
+    let out: Vec<u64> = []
+    m.dispatch(event(kind, source)) { _m, id, _e => out.push(id) }
+    out
+}
+
+test "monitors follow the drags they want, from start to drop" {
+    let m = dnd.Monitors.new<str, u64>()
+    let a = m.add(any)
+    let b = m.add(cards)
+    assert told(mut m, .Start) == [a, b] && told(mut m, .Move) == [a, b] && told(mut m, .Drop) == [a, b]
+    assert told(mut m, .Start, "file") == [a] && told(mut m, .Move, "file") == [a] && told(mut m, .Drop, "file") == [a]
+}
+
+test "nothing is sent outside a drag" {
+    let m = dnd.Monitors.new<str, u64>()
+    let _ = m.add(any)
+    assert told(mut m, .Move).is_empty()
+    let _ = told(mut m, .Start)
+    let _ = told(mut m, .Drop)
+    assert told(mut m, .Move).is_empty()
+}
+
+test "a monitor added during a drag follows the rest of it, if it wants to" {
+    let m = dnd.Monitors.new<str, u64>()
+    let _ = told(mut m, .Start, "file")
+    let a = m.add(any)
+    let _ = m.add(cards)
+    assert told(mut m, .Move, "file") == [a]
+}
+
+test "one added while an event is sent gets the next event, not this one" {
+    let m = dnd.Monitors.new<str, u64>()
+    let a = m.add(any)
+    let out: Vec<u64> = []
+    m.dispatch(event(.Start, "card")) { mut m, id, _e =>
+        out.push(id)
+        let _ = m.add(any)
+    }
+    assert out == [a]
+    assert told(mut m, .Move).len() == 2
+}
+
+test "a monitor can remove another before it is told, and itself" {
+    let m = dnd.Monitors.new<str, u64>()
+    let a = m.add(any)
+    let b = m.add(any)
+    let c = m.add(any)
+    let out: Vec<u64> = []
+    m.dispatch(event(.Start, "card")) { mut m, id, _e =>
+        out.push(id)
+        if id == a { m.remove(b); m.remove(a) }
+    }
+    assert out == [a, c]
+    assert told(mut m, .Move) == [c]
+    m.remove(99)
+}

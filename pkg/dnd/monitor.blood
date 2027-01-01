@@ -1,0 +1,68 @@
+// Derived from Pragmatic drag and drop, packages/core/src/make-adapter/make-monitor.ts.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated to Blood. A monitor is an id that events are sent with, not a set of callbacks.
+
+/// Lets parts of an app that aren't drop targets follow drags.
+namespace dnd
+
+@derive(Copy)
+priv struct Monitor<S, T> {
+    id: u64
+    wants: fn(S, Location<T>) -> bool
+    /// It is following the drag that is going on.
+    active: bool = false
+}
+
+pub struct Monitors<S, T> {
+    priv entries: Vec<Monitor<S, T>> = []
+    priv next_id: u64 = 1
+    /// Source and start of the drag that is going on.
+    priv drag: Option<(S, Location<T>)> = .None
+}
+
+pub fn Monitors.new<S, T>() -> Monitors<S, T> { Monitors {} }
+
+/// Adds a monitor and returns its id. `wants` is asked once for each drag, with what is dragged and
+/// where it started, and can't capture anything. During a drag it is asked right away, and the
+/// monitor gets the events after the current one.
+pub fn Monitors.add<S: std.Storable, T: std.Storable>(mut m: Monitors<S, T>, wants: fn(S, Location<T>) -> bool) -> u64 {
+    let id = m.next_id
+    m.next_id += 1
+    let active = match m.drag { .Some((source, initial)) => wants(source, initial), .None => false }
+    m.entries.push(Monitor { id, wants, active })
+    id
+}
+
+/// Stops a monitor, even in the middle of a drag or an event.
+pub fn Monitors.remove<S: std.Storable, T: std.Storable>(mut m: Monitors<S, T>, id: u64) {
+    m.entries.retain { e => e.id != id }
+}
+
+/// Calls `send` with the id of each monitor that follows this drag, oldest first. `send` may add and
+/// remove monitors.
+pub fn Monitors.dispatch<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
+    mut m: Monitors<S, T>, event: Event<S, T>, send: (mut Monitors<S, T>, u64, Event<S, T>) -> (),
+) {
+    if event.kind == .Start {
+        m.drag = .Some((event.source.clone(), event.initial.clone()))
+        for e in mut m.entries {
+            let wants = e.wants
+            e.active = wants(event.source, event.initial)
+        }
+    }
+    if m.drag.is_none() { return }
+    let ids = [e.id for e in m.entries if e.active]
+    for id in ids {
+        // One that was called before it may have removed it.
+        if m.is_active(id) { send(mut m, id, event) }
+    }
+    if event.kind == .Drop {
+        m.drag = .None
+        for e in mut m.entries { e.active = false }
+    }
+}
+
+priv fn Monitors.is_active<S, T>(m: Monitors<S, T>, id: u64) -> bool {
+    for e in m.entries { if e.id == id { return e.active } }
+    false
+}
