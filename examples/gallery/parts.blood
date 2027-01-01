@@ -48,6 +48,8 @@ pub struct MenuItem {
     pub disabled: bool = false
     /// It is the title of the items after it.
     pub heading: bool = false
+    /// There is a line above it.
+    pub ruled: bool = false
 }
 
 fn MenuItem.is_off(i: MenuItem) -> bool { i.disabled || i.heading }
@@ -138,6 +140,7 @@ priv fn menu_row<Msg>(mut v: ui.View<Msg>, items: [MenuItem], i: u64, send: (Men
     }
     let text = v.style(ui.Style { color: .Some(if off { ui.Color.from_rgb(0xA5ADBA, 1.0) } else { ink() }), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
     let box = v.open_row_ix(i, ui.Box { h: .Fixed(MENU_ROW), align: .Center, style })
+    if items[i].ruled { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, MENU_WIDTH, 1.0), fill: line(), radius: 0.0 }) }
     v.text("label", items[i].label, text)
     v.end(move box)
     if off { v.describe(ui.DISABLED, ""); return }

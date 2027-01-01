@@ -3,6 +3,8 @@ namespace gallery
 
 @derive(Copy, Eq)
 pub enum Page {
+    Menus
+    Handles
     Tutorial
     VirtualList
     Resizing
@@ -49,6 +51,10 @@ pub fn groups() -> Vec<Group> {
         ] },
         Group { title: "Tutorial", entries: [
             Entry { page: .Tutorial, title: "Chessboard", about: "Atlassian's tutorial, one stage at a time. Each stage adds something to the one before." },
+        ] },
+        Group { title: "Design guidelines", entries: [
+            Entry { page: .Handles, title: "Drag handles", about: "Ways to show that something can be dragged. Nothing moves here." },
+            Entry { page: .Menus, title: "Action menus", about: "Each of these has a menu that does the same as dragging. Nothing moves here." },
         ] },
         Group { title: "Browser only", entries: [
             Entry { page: .Missing, title: "Board in iframes", about: "Shows drags between web pages that are inside each other. A desktop window has no such thing." },

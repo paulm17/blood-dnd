@@ -27,6 +27,8 @@ pub struct State {
     pub resizing: gallery.resizing.State = gallery.resizing.State {}
     pub virtual_list: gallery.virtual_list.State = gallery.virtual_list.State {}
     pub tutorial: gallery.tutorial.State = gallery.tutorial.State {}
+    pub handles: gallery.guidelines.State = gallery.guidelines.State {}
+    pub menus: gallery.guidelines.State = gallery.guidelines.State { menus: true }
     pub grid: gallery.grid.State = gallery.grid.State {}
 }
 
@@ -46,6 +48,8 @@ pub enum Msg {
     Resizing { msg: gallery.resizing.Msg }
     VirtualList { msg: gallery.virtual_list.Msg }
     Tutorial { msg: gallery.tutorial.Msg }
+    Handles { msg: gallery.guidelines.Msg }
+    Menus { msg: gallery.guidelines.Msg }
     Grid { msg: gallery.grid.Msg }
 }
 
@@ -90,6 +94,8 @@ pub fn pick(mut s: State, row: Row) {
         .Resizing => s.resizing = gallery.resizing.State {}
         .VirtualList => s.virtual_list = gallery.virtual_list.State {}
         .Tutorial => s.tutorial = gallery.tutorial.State {}
+        .Handles => s.handles = gallery.guidelines.State {}
+        .Menus => s.menus = gallery.guidelines.State { menus: true }
         .Grid => s.grid = gallery.grid.State {}
         .Missing => {}
     }
@@ -114,6 +120,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Resizing(inner) => cmds.scope({ move m => Msg.Resizing { msg: move m } }) { mut c => gallery.resizing.on(mut s.resizing, inner, mut c) }
         .VirtualList(inner) => cmds.scope({ move m => Msg.VirtualList { msg: move m } }) { mut c => gallery.virtual_list.on(mut s.virtual_list, inner, mut c) }
         .Tutorial(inner) => cmds.scope({ move m => Msg.Tutorial { msg: move m } }) { mut c => gallery.tutorial.on(mut s.tutorial, inner, mut c) }
+        .Handles(inner) => cmds.scope({ move m => Msg.Handles { msg: move m } }) { mut c => gallery.guidelines.on(mut s.handles, inner, mut c) }
+        .Menus(inner) => cmds.scope({ move m => Msg.Menus { msg: move m } }) { mut c => gallery.guidelines.on(mut s.menus, inner, mut c) }
         .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
     }
 }
@@ -155,6 +163,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             .Resizing => v.scope("layer", { move m: gallery.resizing.Msg => Msg.Resizing { msg: move m } }) { mut v => gallery.resizing.layer(s.resizing, mut v) }
             .VirtualList => v.scope("layer", { move m: gallery.virtual_list.Msg => Msg.VirtualList { msg: move m } }) { mut v => gallery.virtual_list.layer(s.virtual_list, mut v) }
             .Tutorial => v.scope("layer", { move m: gallery.tutorial.Msg => Msg.Tutorial { msg: move m } }) { mut v => gallery.tutorial.layer(s.tutorial, mut v) }
+            .Handles => v.scope("layer", { move m: gallery.guidelines.Msg => Msg.Handles { msg: move m } }) { mut v => gallery.guidelines.layer(s.handles, mut v) }
+            .Menus => v.scope("layer", { move m: gallery.guidelines.Msg => Msg.Menus { msg: move m } }) { mut v => gallery.guidelines.layer(s.menus, mut v) }
             .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
             .Missing => {}
         }
@@ -227,6 +237,8 @@ priv fn example(mut v: ui.View<Msg>, s: State) {
         .Resizing => v.scope("scope", { move m: gallery.resizing.Msg => Msg.Resizing { msg: move m } }) { mut v => gallery.resizing.draw(s.resizing, mut v) }
         .VirtualList => v.scope("scope", { move m: gallery.virtual_list.Msg => Msg.VirtualList { msg: move m } }) { mut v => gallery.virtual_list.draw(s.virtual_list, mut v) }
         .Tutorial => v.scope("scope", { move m: gallery.tutorial.Msg => Msg.Tutorial { msg: move m } }) { mut v => gallery.tutorial.draw(s.tutorial, mut v) }
+        .Handles => v.scope("scope", { move m: gallery.guidelines.Msg => Msg.Handles { msg: move m } }) { mut v => gallery.guidelines.draw(s.handles, mut v) }
+        .Menus => v.scope("scope", { move m: gallery.guidelines.Msg => Msg.Menus { msg: move m } }) { mut v => gallery.guidelines.draw(s.menus, mut v) }
         .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
         .Missing => {}
     }
@@ -294,6 +306,16 @@ pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg>
             let zones = gallery.tutorial.zones(s.tutorial)
             let .Some(signal) = s.tutorial.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
             .Some(.Tutorial { msg: .Drag { signal } })
+        }
+        .Handles => {
+            let zones = gallery.guidelines.zones(s.handles)
+            let .Some(signal) = s.handles.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Handles { msg: .Drag { signal } })
+        }
+        .Menus => {
+            let zones = gallery.guidelines.zones(s.menus)
+            let .Some(signal) = s.menus.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
+            .Some(.Menus { msg: .Drag { signal } })
         }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)

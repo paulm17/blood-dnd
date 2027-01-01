@@ -1,0 +1,170 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/guidelines.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. The choices under "Move" take the place of the menu and don't
+// open beside it. The example of a late grab cursor is left out, as `ui` has no such cursor.
+
+/// Ways to show that something can be dragged, and menus that do the same as dragging. Nothing moves here.
+namespace gallery.guidelines
+
+/// Rows are dragged as their index in `ROWS`.
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, ()> = dnd.ui.Controller.new<u64, ()>()
+    /// Shows the rows about menus, and not those about handles.
+    pub menus: bool = false
+    pub menu: Option<gallery.Menu> = .None
+    /// The menu shows what is under "Move".
+    pub moving: bool = false
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<u64> }
+    Open { row: u64, button: ui.Id, at: dnd.Rect }
+    Menu { msg: gallery.MenuMsg }
+}
+
+@derive(Copy, Eq)
+enum Grip {
+    Shown
+    /// Nothing but the handle can be dragged.
+    Only
+    /// The handle is a button that opens the menu.
+    Button
+    Hover
+    /// As `Hover`, on the row's edge.
+    Edge
+    /// Without a handle.
+    Card
+}
+
+struct Row { grip: Grip, label: str, grouped: bool = false }
+
+const ROWS: [Row; 7] = [
+    Row { grip: .Shown, label: "Drag handle always visible" },
+    Row { grip: .Only, label: "Drag handle always visible (only draggable from drag handle)" },
+    Row { grip: .Button, label: "Drag handle always visible (with drag handle button)" },
+    Row { grip: .Hover, label: "Drag handle visible on hover" },
+    Row { grip: .Edge, label: "Drag handle visible on hover (placed out of bounds)" },
+    Row { grip: .Card, label: "Card" },
+    Row { grip: .Shown, label: "Entire entity is draggable (with grouped actions)", grouped: true },
+]
+const HANDLES: [u64; 6] = [0, 1, 2, 3, 4, 5]
+const MENUS: [u64; 4] = [0, 6, 2, 5]
+
+const ROOT: ui.Id = gallery.EXAMPLE.child("guidelines")
+
+fn row_id(row: u64) -> ui.Id { ROOT.index(row) }
+
+fn shown(s: State) -> Vec<u64> { if s.menus { [i for i in MENUS] } else { [i for i in HANDLES] } }
+
+/// Nothing can be dropped here. The rows are measured for their previews.
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<()>> { [dnd.ui.Zone { id: row_id(i), data: () } for i in shown(s)] }
+
+/// Nothing is moved here, so nothing is disabled.
+fn menu_items(s: State, row: u64) -> Vec<gallery.MenuItem> {
+    let moves: Vec<gallery.MenuItem> = [
+        gallery.MenuItem { label: "Move to top" }, gallery.MenuItem { label: "Move up" },
+        gallery.MenuItem { label: "Move down" }, gallery.MenuItem { label: "Move to bottom" },
+    ]
+    if s.moving || ROWS[row].grip == .Button || ROWS[row].grip == .Card { return moves }
+    let out = if ROWS[row].grouped { [gallery.MenuItem { label: "Move ›" }] } else { move moves }
+    out.push(gallery.MenuItem { label: "Add label", ruled: true })
+    out.push(gallery.MenuItem { label: "Change parent" })
+    out.push(gallery.MenuItem { label: "Remove from sprint", ruled: true })
+    out.push(gallery.MenuItem { label: "Delete" })
+    out
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Open { row, button, at } => { s.moving = false; open(mut s, row, button, at, mut cmds) }
+        .Menu(what) => {
+            if s.menu is .Some(m) {
+                if what is .Pick(index) {
+                    if ROWS[m.of].grouped && !s.moving && index == 0 {
+                        s.moving = true
+                        open(mut s, m.of, m.button, m.at, mut cmds)
+                        return
+                    }
+                }
+            }
+            let _ = gallery.menu_on(mut s.menu, what, mut cmds, { msg => Msg.Menu { msg } })
+        }
+        .Drag(signal) => {
+            if ROWS[signal.source].grip == .Button && signal.id != row_id(signal.source) && s.drag.is_click(signal) {
+                s.moving = false
+                open(mut s, signal.source, signal.id, signal.rect, mut cmds)
+            }
+            let _ = s.drag.handle(signal) { _zone, _at, _row => .None }
+        }
+    }
+}
+
+priv fn open(mut s: State, row: u64, button: ui.Id, at: dnd.Rect, mut cmds: ui.Cmds<Msg>) {
+    s.menu = gallery.open_menu(mut cmds, menu_items(s, row), row, button, at)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.col("guidelines", ui.Box { w: .Fixed(560.0), gap: 8.0 }) { mut v =>
+        for i in shown(s) {
+            let card = ROWS[i].grip == .Card
+            let whole = v.open_stack_ix(i, ui.Box { w: if card { .Fixed(220.0) } else { .Fill }, h: .Hug })
+            if card { a_card(mut v, s, i) } else { a_row(mut v, s, i) }
+            v.end(move whole)
+            if ROWS[i].grip != .Only { dnd.ui.draggable(mut v, s.drag, i) { signal => .Drag { signal } } }
+        }
+    }
+}
+
+priv fn a_row(mut v: ui.View<Msg>, s: State, i: u64) {
+    let grip = ROWS[i].grip
+    let pointed = v.hover_within(row_id(i)) || is_open(s, i)
+    let style = v.style(ui.Style {
+        bg: .Some(gallery.white()), hover_bg: if grip == .Only { .None } else { .Some(gallery.sunken()) }, radius: 4.0
+        border: .Some(gallery.line()), border_w: 1.0, opacity: if s.drag.source() == .Some(i) { 0.4 } else { 1.0 }
+        pad: ui.Insets { left: if grip == .Edge { 16.0 } else { 4.0 }, top: 8.0, right: 8.0, bottom: 8.0 }
+    })
+    let text = gallery.ink_style(mut v)
+    v.row("row", ui.Box { gap: 4.0, align: .Center, style }) { mut v =>
+        if grip != .Edge { handle(mut v, s, i, if grip == .Hover && !pointed { 0.0 } else { 1.0 }) }
+        v.text_box("label", ROWS[i].label, .Fill, .Hug, text)
+        if grip != .Button { gallery.more_button(mut v, "More actions", false) { button, at => .Open { row: i, button, at } } }
+    }
+    if grip == .Edge {
+        let edge = v.style(ui.Style { pad: ui.Insets.xy(0.0, 8.0) })
+        v.row("edge", ui.Box { w: .Fixed(24.0), h: .Hug, style: edge }) { mut v => handle(mut v, s, i, if pointed { 1.0 } else { 0.0 }) }
+    }
+}
+
+priv fn is_open(s: State, i: u64) -> bool { match s.menu { .Some(m) => m.of == i, .None => false } }
+
+priv fn handle(mut v: ui.View<Msg>, s: State, i: u64, opacity: f32) {
+    let style = v.style(ui.Style { opacity })
+    v.row("grip", ui.Box { w: .Fixed(24.0), h: .Hug, style }) { mut v =>
+        gallery.handle(mut v, "Drag list item")
+        if ROWS[i].grip == .Only || ROWS[i].grip == .Button { dnd.ui.drag_handle(mut v, s.drag, i, row_id(i)) { signal => .Drag { signal } } }
+    }
+}
+
+priv fn a_card(mut v: ui.View<Msg>, s: State, i: u64) {
+    let style = v.style(ui.Style {
+        bg: .Some(gallery.white()), radius: 6.0, pad: ui.Insets.all(8.0), shadow_blur: 2.0, shadow_dy: 1.0, shadow_alpha: 0.25
+        opacity: if s.drag.source() == .Some(i) { 0.4 } else { 1.0 }
+    })
+    let big = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+    let small = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    v.row("card", ui.Box { gap: 8.0, align: .Center, style }) { mut v =>
+        gallery.initial(mut v, "Card", gallery.people.color(8), 40.0)
+        v.col("text", ui.Box { gap: 4.0 }) { mut v =>
+            v.text("name", ROWS[i].label, big)
+            v.text("role", "Implied draggable", small)
+        }
+        gallery.more_button(mut v, "Move card", true) { button, at => .Open { row: i, button, at } }
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    let look = dnd.ui.Look { away: .Some(ui.Size { w: 16.0, h: 8.0 }), ..gallery.drop_look() }
+    dnd.ui.layer(mut v, s.drag, [], look) { mut v => gallery.chip(mut v, "Item drag preview") }
+    if s.menu is .Some(m) { gallery.menu(mut v, m, menu_items(s, m.of)) { msg => .Menu { msg } } }
+}

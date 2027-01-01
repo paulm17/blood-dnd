@@ -1,0 +1,41 @@
+namespace gallery.guidelines_tests
+
+priv fn grip(row: u64) -> ui.Id { gallery.guidelines.row_id(row).child("row").child("grip").child("handle") }
+
+test "a row is dragged by any part, unless only its handle drags it" {
+    let t = gallery.bench_tests.Bench.open(.Handles)
+    for row in 0..6 {
+        let (x, y) = t.part(gallery.guidelines.row_id(row), 0.5, 0.5)
+        t.hold([(x, y), (x + 20.0, y)])
+        let by_row = t.app.s.handles.drag.is_dragging()
+        assert by_row == (row != 1)
+        t.send(.Up { x, y })
+    }
+    let (x, y) = t.middle(grip(1))
+    t.hold([(x, y), (x + 20.0, y)])
+    assert t.app.s.handles.drag.is_dragging()
+}
+
+test "a handle that is a button opens the menu, and a drag by it doesn't" {
+    let t = gallery.bench_tests.Bench.open(.Handles)
+    let (x, y) = t.middle(grip(2))
+    t.drag([(x, y), (x + 20.0, y)])
+    assert t.app.s.handles.menu.is_none()
+    t.drag([(x, y)])
+    assert t.app.s.handles.menu.is_some()
+    // Anywhere else on the row, a click does nothing.
+    t.send(.Key { key: .Escape })
+    t.drag([t.part(gallery.guidelines.row_id(2), 0.7, 0.5)])
+    assert t.app.s.handles.menu.is_none()
+}
+
+test "Move in a grouped menu shows where to, and a choice there closes it" {
+    let t = gallery.bench_tests.Bench.open(.Menus)
+    t.drag([t.middle(gallery.guidelines.row_id(6).child("row").child("more"))])
+    let n = gallery.guidelines.menu_items(t.app.s.menus, 6).len()
+    assert n == 5
+    t.drag([t.middle(gallery.menu_item_id(0))])
+    assert t.app.s.menus.menu.is_some() && gallery.guidelines.menu_items(t.app.s.menus, 6)[0].label == "Move to top"
+    t.drag([t.middle(gallery.menu_item_id(0))])
+    assert t.app.s.menus.menu.is_none()
+}

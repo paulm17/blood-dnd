@@ -88,6 +88,16 @@ priv fn sync(mut s: gallery.State, mut scene: ui.Scene<gallery.Msg>) -> Option<g
             let .Some(signal) = s.tutorial.drag.sync(scene, zones) else { return .None }
             .Some(.Tutorial { msg: .Drag { signal } })
         }
+        .Handles => {
+            let zones = gallery.guidelines.zones(s.handles)
+            let .Some(signal) = s.handles.drag.sync(scene, zones) else { return .None }
+            .Some(.Handles { msg: .Drag { signal } })
+        }
+        .Menus => {
+            let zones = gallery.guidelines.zones(s.menus)
+            let .Some(signal) = s.menus.drag.sync(scene, zones) else { return .None }
+            .Some(.Menus { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync(scene, zones) else { return .None }
