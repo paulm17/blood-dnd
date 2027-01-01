@@ -1,0 +1,20 @@
+namespace files
+
+/// Opens the window. Returns `0` on a clean exit, `2` if it couldn't be opened.
+pub fn main() -> u8 {
+    provide { ui.WindowHost, dnd.files.Drops } {
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let s = State {}
+        while r.next(mut s, { _s, mut sh => sh.window(ui.app.MAIN, "Files", 480.0, 320.0) }, { _w, s, mut v => draw(s, mut v) }, on) {
+            if !r.is_open(ui.app.MAIN) { return 2 }
+            if s.drag.sync_window(mut r, ui.app.MAIN, zones()) is .Some(signal) {
+                let _ = r.send(mut s, ui.app.MAIN, .Drag { signal }, on)
+            }
+            if dnd.files.next(s.drag.has_target()).to_signal({ paths => paths.clone() }) is .Some(signal) {
+                let _ = r.send(mut s, ui.app.MAIN, .Drag { signal }, on)
+            }
+        }
+        0
+    }
+}

@@ -8,12 +8,15 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 - `pkg/dnd`: the logic, with no UI dependency
 - `pkg/dnd_ui` (`dnd.ui`): connects it to Blood's `ui` package
 
+- `pkg/dnd_files` (`dnd.files`): drops files from Finder (macOS only)
+- `examples/files`: two places to drop files
 - `examples/board`: cards that are dragged between two columns
 
 ## Try it
 
 ```sh
 blood run board.main
+blood run files.main
 ```
 
 ## Use it
@@ -36,6 +39,12 @@ blood run board.main
 - `sync_window` uses `Runner.take_slot`, which Blood calls internal, and `Scene.eph`, which it doesn't document. A
   Blood update could break either.
 - Call `Controller.handle` from a plain function. Blood 0.0.25 refuses its callback inside an `impl ui.App`.
+
+## Drop files from Finder
+
+Provide `dnd.files.Drops` in `main`, and send on what `dnd.files.next` returns after each `sync_window`, as
+`examples/files` does. Files then go through the same zones and events as anything else. It relies on private parts of
+Blood, so try a real drop after each Blood update. It works for apps with one window, and not for text or links.
 
 ## Develop
 

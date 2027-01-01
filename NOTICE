@@ -5,4 +5,8 @@ This product includes software derived from Pragmatic drag and drop
 Copyright 2024 Atlassian Pty Ltd, licensed under the Apache License, Version 2.0.
 It was translated from TypeScript to Blood and modified. Each derived file says so at its top.
 
+pkg/dnd_files/mac/drop.m is adapted from UniDragAndDropForMac (https://github.com/baobao/UniDragAndDropForMac),
+Copyright (c) 2020 Shunsuke Ohba, MIT License, and GLFW (https://github.com/glfw/glfw), Copyright (c) 2009-2019
+Camilla Löwy, zlib License. Both licenses are at the end of that file.
+
 blood-dnd is not affiliated with or endorsed by Atlassian.

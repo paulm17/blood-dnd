@@ -1,0 +1,67 @@
+/// Two places to drop files from Finder. One takes only pictures.
+namespace files
+
+/// Paths are dragged, and the data of a drop zone is its index.
+pub struct State {
+    pub drag: dnd.ui.Controller<Vec<str>, u64> = dnd.ui.Controller.new<Vec<str>, u64>()
+    pub pictures: Vec<str> = []
+    pub anything: Vec<str> = []
+}
+
+pub enum Msg { Drag { signal: dnd.ui.Signal<Vec<str>> } }
+
+const NAMES: [str; 2] = ["Pictures only", "Anything"]
+
+priv const ROOT: ui.Id = ui.Id.root().child("window").child("zones")
+
+pub fn zones() -> Vec<dnd.ui.Zone<u64>> { [dnd.ui.Zone { id: ROOT.index(i), data: i } for i in 0..NAMES.len()] }
+
+pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    let Msg.Drag { signal } = move msg
+    let events = s.drag.handle(signal) { zone, _at, paths =>
+        if zone.data == 0 && !is_all_pictures(paths) { .None } else { .Some(dnd.Offer { data: zone.data, effect: .Copy }) }
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        if e.current.innermost() is .Some(target) {
+            if target.data == 0 { s.pictures = e.source.clone() } else { s.anything = e.source.clone() }
+        }
+    }
+}
+
+priv fn is_all_pictures(paths: [str]) -> bool {
+    for p in paths {
+        let is_picture = false
+        for end in [".png", ".jpg", ".jpeg", ".gif", ".heic"] { if p.ends_with(end) { is_picture = true } }
+        if !is_picture { return false }
+    }
+    !paths.is_empty()
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.light()
+    let page = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets { left: 24.0, top: 48.0, right: 24.0, bottom: 24.0 } })
+    let marks: Vec<dnd.ui.Mark> = []
+    if s.drag.location() is .Some(at) { for target in at.targets { marks.push(dnd.ui.Mark { key: target.key, kind: .Border }) } }
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.row("zones", ui.Box { h: .Fill, gap: 16.0, style: page }) { mut v =>
+            zone(mut v, t, 0, s.pictures)
+            zone(mut v, t, 1, s.anything)
+        }
+        let look = dnd.ui.Look { color: t.accent, blocked: t.border, border_radius: 10.0 }
+        // Finder draws the preview.
+        dnd.ui.layer(mut v, s.drag, marks, look) { _v => }
+    }
+}
+
+priv fn zone(mut v: ui.View<Msg>, t: ui.Theme, index: u64, paths: [str]) {
+    let frame = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(12.0), clip_children: true })
+    let text = v.style(ui.Style { color: .Some(t.text) })
+    v.col_ix(index, ui.Box { h: .Fill, gap: 6.0, style: frame }) { mut v =>
+        v.text("title", NAMES[index], text)
+        for i in 0..paths.len() {
+            let parts = paths[i].split("/")
+            v.col_ix(i, ui.Box {}) { mut v => v.text("name", parts[parts.len() - 1], text) }
+        }
+    }
+}

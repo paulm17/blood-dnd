@@ -1,0 +1,31 @@
+namespace files.files_tests
+
+priv struct App { s: files.State = files.State {} }
+
+impl ui.App<files.Msg> for App {
+    fn draw(a: App, mut v: ui.View<files.Msg>) { files.draw(a.s, mut v) }
+    fn on(mut a: App, msg: files.Msg, mut c: ui.Cmds<files.Msg>) { files.on(mut a.s, msg.clone(), mut c) }
+}
+
+/// Holds files over a point of the 480 by 320 window, and lets go if they are wanted there.
+priv fn drop(mut a: App, paths: Vec<str>, x: f32) -> bool {
+    let w = ui.Scene.open<files.Msg>(128, 480.0, 320.0)
+    for _ in 0..2 {
+        let shell = ui.FakeShell {}
+        let _ = w.step(a, mut shell, ui.OutlineText {})
+    }
+    let _ = a.s.drag.sync(w, files.zones())
+    let cmds = ui.Cmds.new<files.Msg>()
+    files.on(mut a.s, .Drag { signal: dnd.ui.Signal.from_outside(.Hover, paths.clone(), dnd.Input.at(x, 150.0)) }, mut cmds)
+    let wanted = a.s.drag.has_target()
+    files.on(mut a.s, .Drag { signal: dnd.ui.Signal.from_outside(if wanted { .Release } else { .Cancel }, paths.clone(), dnd.Input.at(x, 150.0)) }, mut cmds)
+    wanted
+}
+
+test "pictures go in either place, and other files only where anything does" {
+    let a = App {}
+    assert drop(mut a, ["/a.png", "/b.jpg"], 100.0) && a.s.pictures == ["/a.png", "/b.jpg"]
+    assert !drop(mut a, ["/a.png", "/c.txt"], 100.0) && a.s.pictures.len() == 2
+    assert drop(mut a, ["/c.txt"], 400.0) && a.s.anything == ["/c.txt"]
+    assert !drop(mut a, ["/c.txt"], 240.0)
+}

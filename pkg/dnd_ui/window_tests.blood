@@ -120,3 +120,17 @@ test "a window of a Runner is measured, and one that isn't open is left alone" {
         assert app.targets == [0, 100]
     }
 }
+
+test "something from outside is dropped on a zone, and follows the zones when they move" {
+    let app = App {}
+    let w = ui.Scene.open<Msg>(128, 200.0, 200.0)
+    turn(mut w, mut app)
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut app, .Drag { signal: dnd.ui.Signal.from_outside(.Hover, 1, dnd.Input.at(75.0, 25.0)) }, mut cmds)
+    assert app.targets == [0, 100] && app.drag.has_target()
+    w.input(mut app, .Wheel { x: 75.0, y: 25.0, dy: 80.0, dx: 0.0, phase: .None, momentum_phase: .None, precise: true })
+    turn(mut w, mut app)
+    assert app.targets == [2, 100]
+    on(mut app, .Drag { signal: dnd.ui.Signal.from_outside(.Release, 1, dnd.Input.at(75.0, 25.0)) }, mut cmds)
+    assert app.targets == [2, 100] && !app.drag.is_dragging()
+}

@@ -1,0 +1,38 @@
+namespace dnd.files.files_tests
+
+test "paths are split at the zeros, and one that isn't text is left out" {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("/a b.txt")
+    bytes.push_byte(0)
+    bytes.push_byte(255)
+    bytes.push_byte(0)
+    bytes.push_str("/é.png")
+    bytes.push_byte(0)
+    assert dnd.files.split_paths(bytes) == ["/a b.txt", "/é.png"]
+    assert dnd.files.split_paths([]).is_empty()
+}
+
+/// Files over two zones side by side, 10 wide, of which the second refuses.
+priv fn told(mut c: dnd.ui.Controller<u64, u64>, move d: dnd.files.FileDrag) -> str {
+    let .Some(signal) = (move d).to_signal { paths => paths.len() } else { return "nothing" }
+    let events = c.handle(signal) { zone, _at, _count => if zone.data == 2 { .None } else { .Some(dnd.Offer { data: zone.data }) } }
+    let out: Vec<str> = []
+    for e in events {
+        let kind = match e.kind { .Start => "start", .TargetChange => "change", .Move => "move", .Drop => if e.cancelled { "cancel" } else { "drop" } }
+        out.push("$kind ${e.source} files on ${e.current.targets.len()}")
+    }
+    std.text.join(out, "; ")
+}
+
+test "files start a drag when they enter, and end it when they leave or are dropped" {
+    let c = dnd.ui.Controller.new<u64, u64>()
+    let (x, y) = (dnd.Input.at(5.0, 5.0), dnd.Input.at(6.0, 5.0))
+    assert told(mut c, .Nothing) == "nothing" && told(mut c, .Left) == ""
+    assert told(mut c, .Over { paths: ["/a", "/b"], at: x }) == "start 2 files on 0; move 2 files on 0"
+    assert told(mut c, .Over { paths: ["/a", "/b"], at: y }) == "move 2 files on 0"
+    assert c.is_dragging() && !c.has_target() && c.preview_rect().is_none()
+    assert told(mut c, .Left) == "cancel 2 files on 0"
+    let _ = told(mut c, .Over { paths: ["/a"], at: x })
+    assert told(mut c, .Dropped { paths: ["/a"], at: y }) == "drop 1 files on 0"
+    assert !c.is_dragging()
+}

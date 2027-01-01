@@ -66,13 +66,18 @@ pub struct Look {
 /// `preview` draws what is dragged (see `Controller.source`), in a column as wide as the original. The preview stops at the
 /// window's left and top edges.
 pub fn layer<Msg, S, T>(mut v: ui.View<Msg>, c: Controller<S, T>, marks: [Mark], look: Look, preview: (mut ui.View<Msg>) -> ()) {
-    let .Some(at) = c.preview_rect() else { return }
+    if !c.is_dragging() { return }
     let over = v.style(ui.Style { overlay: true, blocks_input: false })
     let root = v.open_row("dnd.layer", ui.Box { w: .Fill, h: .Fill, style: over })
     v.decorative()
     for m in marks {
         for p in paints_of(c.zones, m, look) { let _ = v.paint_rect(p) }
     }
+    if c.preview_rect() is .Some(at) { place(mut v, at, preview) }
+    v.end(move root)
+}
+
+priv fn place<Msg>(mut v: ui.View<Msg>, at: dnd.Rect, preview: (mut ui.View<Msg>) -> ()) {
     v.spacer("left", .Fixed(std.num.max(at.x, 0.0)), .Fill)
     let column = v.open_col("column", ui.Box { w: .Fixed(at.w) })
     v.spacer("above", .Fill, .Fixed(std.num.max(at.y, 0.0)))
@@ -80,7 +85,6 @@ pub fn layer<Msg, S, T>(mut v: ui.View<Msg>, c: Controller<S, T>, marks: [Mark],
     preview(mut v)
     v.end(move body)
     v.end(move column)
-    v.end(move root)
 }
 
 /// The rects that make up a mark, or none if its zone is gone or scrolled out of sight.

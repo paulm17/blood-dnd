@@ -16,6 +16,8 @@ pub enum Gesture {
     Cancel
     /// Alt and an arrow key were pressed on the node, to move it without a mouse. See `Signal.step`.
     Step { towards: dnd.Edge }
+    /// Something from outside the app is held over the window. The first one starts the drag.
+    Hover
 }
 
 /// What a draggable node tells the app. Pass it to `Controller.handle`.
@@ -29,6 +31,12 @@ pub struct Signal<S> {
     pub input: dnd.Input
     /// Where the node is.
     pub rect: dnd.Rect = dnd.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+/// A signal for something that comes from outside the app, such as files. Send `.Hover` while it is over
+/// the window, and then `.Release` or `.Cancel`.
+pub fn Signal.from_outside<S>(gesture: Gesture, move source: S, input: dnd.Input) -> Signal<S> {
+    Signal { gesture, id: ui.Id.none(), source: move source, input }
 }
 
 /// Which way to move the node, if it is being moved with the keyboard. What that means is up to the
@@ -84,7 +92,14 @@ pub fn Controller.location<S, T: std.Clone>(c: Controller<S, T>) -> Option<dnd.L
 pub fn Controller.preview_rect<S, T>(c: Controller<S, T>) -> Option<dnd.Rect> {
     if !c.is_dragging() { return .None }
     let .Some(p) = c.press else { return .None }
+    // What comes from outside the app has its own preview.
+    if p.id.is_none() { return .None }
     .Some(dnd.Rect { x: p.rect.x + c.last.x - p.input.x, y: p.rect.y + c.last.y - p.input.y, ..p.rect })
+}
+
+/// Whether letting go now would drop on something.
+pub fn Controller.has_target<S, T: std.Clone>(c: Controller<S, T>) -> bool {
+    match c.location() { .Some(at) => !at.targets.is_empty(), .None => false }
 }
 
 /// The key that `dnd` events use for a node.
@@ -145,6 +160,12 @@ pub fn Controller.handle<S: std.Clone + std.Storable, T: std.Clone + std.Storabl
         return out
     }
     if signal.step().is_some() { return [] }
+    let out: Vec<dnd.Event<S, T>> = []
+    if signal.gesture == .Hover && c.press.is_none() {
+        c.press = .Some(Press { id: signal.id, source: signal.source.clone(), input: signal.input, rect: signal.rect })
+        // It didn't come from any of the zones, so it starts without a target.
+        out = c.drag.start(signal.source.clone(), signal.input, [], offer)
+    }
     let .Some(press) = c.press.clone() else { return [] }
     if press.id != signal.id { return [] }
     match signal.gesture {
@@ -153,7 +174,8 @@ pub fn Controller.handle<S: std.Clone + std.Storable, T: std.Clone + std.Storabl
         _ => {
             c.last = signal.input
             let outside = match c.viewport { .Some(r) => !r.contains(signal.input.x, signal.input.y), .None => false }
-            drag_to(mut c.drag, press, signal.input, outside, c.zones, offer)
+            for e in move drag_to(mut c.drag, press, signal.input, outside, c.zones, offer) { out.push(move e) }
+            out
         }
     }
 }
@@ -193,9 +215,9 @@ pub fn Controller.sync<Msg, S: std.Clone + std.Storable, T: std.Clone + std.Stor
     let size = scene.vp()
     c.viewport = .Some(dnd.Rect.new(0.0, 0.0, size.w, size.h))
     let .Some(press) = c.press.clone() else { return .None }
-    let gone = scene.rect_of(press.id).is_none()
+    let gone = !press.id.is_none() && scene.rect_of(press.id).is_none()
     if !gone && !(moved && c.drag.is_active()) { return .None }
-    .Some(Signal { gesture: if gone { .Cancel } else { .Move }, id: press.id, source: press.source.clone(), input: c.last, rect: press.rect })
+    .Some(Signal { gesture: if gone { .Cancel } else if press.id.is_none() { .Hover } else { .Move }, id: press.id, source: press.source.clone(), input: c.last, rect: press.rect })
 }
 
 priv fn is_same_places<T>(a: [dnd.Zone<T>], b: [dnd.Zone<T>]) -> bool {

@@ -1,0 +1,72 @@
+/// Files dragged onto a window from Finder and other apps. macOS only: elsewhere nothing happens.
+///
+/// Provide `dnd.files.Drops` in `main`, and after each `Controller.sync_window` send on what `next`
+/// returns:
+///
+/// ```blood
+/// if dnd.files.next(s.drag.has_target()).to_signal { paths => Item.Files { paths } } is .Some(signal) {
+///     let _ = r.send(mut s, ui.app.MAIN, .Drag { signal }, on)
+/// }
+/// ```
+namespace dnd.files
+
+pub extern service Drops {
+    priv fn news(accept: u32) -> u32 = "blood_dnd_drop_news";
+    priv fn x() -> f64 = "blood_dnd_drop_x";
+    priv fn y() -> f64 = "blood_dnd_drop_y";
+    priv fn size() -> u64 = "blood_dnd_drop_size";
+    priv fn paths(mut out: [u8]) = "blood_dnd_drop_paths";
+}
+
+/// What happened to the files. `paths` are those of the files and folders being dragged.
+@derive(Eq)
+pub enum FileDrag {
+    Nothing
+    /// They are held over the window.
+    Over { paths: Vec<str>, at: dnd.Input }
+    /// They were taken away again.
+    Left
+    /// They were let go where a drop was accepted.
+    Dropped { paths: Vec<str>, at: dnd.Input }
+}
+
+/// What has happened since the last call. `accept` is whether the files can be dropped where they are,
+/// which the pointer shows.
+///
+/// The first call makes the app's windows take files, so call it once they are open. It doesn't say
+/// which window the files are over, so it is for apps with one.
+pub fn next(accept: bool) -> FileDrag needs { Drops } {
+    let news = Drops.news(if accept { 1 } else { 0 })
+    if news == 2 { return .Left }
+    if news != 1 && news != 3 { return .Nothing }
+    let bytes = Vec.filled<u8>(Drops.size(), 0)
+    Drops.paths(mut bytes)
+    let paths = split_paths(bytes)
+    let at = dnd.Input.at(Drops.x().to_f32(), Drops.y().to_f32())
+    if news == 1 { .Over { paths: move paths, at } } else { .Dropped { paths: move paths, at } }
+}
+
+/// Each path is followed by a zero. One that isn't valid text is left out.
+fn split_paths(bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..bytes.len() {
+        if bytes[i] != 0 { continue }
+        let path = try std.text.from_utf8_slice(bytes[from..i])
+        if path is .Ok(path) { out.push(path.clone()) }
+        from = i + 1
+    }
+    out
+}
+
+/// A signal for `Controller.handle`, if anything happened. `wrap` turns the paths into what the app
+/// drags.
+pub fn FileDrag.to_signal<S>(move d: FileDrag, wrap: (Vec<str>) -> S) -> Option<dnd.ui.Signal<S>> {
+    let none: Vec<str> = []
+    match move d {
+        .Nothing => .None
+        .Over { paths, at } => .Some(dnd.ui.Signal.from_outside(.Hover, wrap(paths), at))
+        .Left => .Some(dnd.ui.Signal.from_outside(.Cancel, wrap(none), dnd.Input.at(0.0, 0.0)))
+        .Dropped { paths, at } => .Some(dnd.ui.Signal.from_outside(.Release, wrap(paths), at))
+    }
+}
