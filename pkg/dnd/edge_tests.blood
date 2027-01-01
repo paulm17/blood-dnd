@@ -1,0 +1,41 @@
+namespace dnd.edge_tests
+
+const R: dnd.Rect = dnd.Rect { x: 10.0, y: 20.0, w: 100.0, h: 40.0 }
+
+test "the nearest allowed edge is found, even from outside" {
+    let all: [dnd.Edge; 4] = [.Top, .Right, .Bottom, .Left]
+    assert dnd.closest_edge(R, dnd.Input.at(60.0, 25.0), all) == .Some(.Top)
+    assert dnd.closest_edge(R, dnd.Input.at(60.0, 55.0), all) == .Some(.Bottom)
+    assert dnd.closest_edge(R, dnd.Input.at(12.0, 40.0), all) == .Some(.Left)
+    assert dnd.closest_edge(R, dnd.Input.at(120.0, 40.0), all) == .Some(.Right)
+    assert dnd.closest_edge(R, dnd.Input.at(12.0, 50.0), [.Top, .Bottom]) == .Some(.Bottom)
+}
+
+test "no allowed edges means no edge, and a tie goes to the first listed" {
+    assert dnd.closest_edge(R, dnd.Input.at(60.0, 40.0), []).is_none()
+    assert dnd.closest_edge(R, dnd.Input.at(60.0, 40.0), [.Bottom, .Top]) == .Some(.Bottom)
+    assert dnd.closest_edge(R, dnd.Input.at(60.0, 40.0), [.Top, .Bottom]) == .Some(.Top)
+}
+
+test "an item lands on the side of the target that it was dropped on" {
+    let sides: [(dnd.Edge, dnd.Edge); 2] = [(.Top, .Bottom), (.Left, .Right)]
+    for i in 0..2 {
+        let (before, after) = sides[i]
+        assert dnd.landing_index(0, 2, .Some(before)) == 1 && dnd.landing_index(0, 2, .Some(after)) == 2
+        assert dnd.landing_index(3, 1, .Some(before)) == 1 && dnd.landing_index(3, 1, .Some(after)) == 2
+        // Beside where it already was.
+        assert dnd.landing_index(1, 2, .Some(before)) == 1 && dnd.landing_index(2, 1, .Some(after)) == 2
+        assert dnd.landing_index(2, 2, .Some(before)) == 2
+    }
+    assert dnd.landing_index(0, 2, .None) == 2
+}
+
+test "reordering moves one item and keeps the rest in order" {
+    let cases: [(u64, u64, str); 5] = [(0, 2, "b c a d"), (3, 0, "d a b c"), (1, 1, "a b c d"), (4, 0, "a b c d"), (0, 4, "a b c d")]
+    for i in 0..5 {
+        let (from, to, want) = cases[i]
+        let items: Vec<str> = ["a", "b", "c", "d"]
+        dnd.reorder(mut items, from, to)
+        assert std.text.join(items, " ") == want
+    }
+}

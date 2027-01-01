@@ -1,0 +1,104 @@
+// Derived from Pragmatic drag and drop, packages/hitbox/src (list-item.ts, attach-instruction-2.ts,
+// tree-item.ts, attach-instruction.ts).
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated to Blood. Instructions are returned instead of hidden in the target's data.
+
+/// Turns the pointer's place on a list or tree item into what dropping there would do.
+namespace dnd
+
+@derive(Copy, Eq)
+pub enum Operation {
+    Before
+    After
+    /// Put it in the item, or merge the two.
+    Combine
+}
+
+/// Whether an item allows an operation.
+@derive(Copy, Eq)
+pub enum Allow {
+    /// It isn't offered, and the others share its part of the item.
+    No
+    Yes
+    /// It is shown, but dropping wouldn't do it.
+    Blocked
+}
+
+/// What a list item allows.
+@derive(Copy, Eq)
+pub struct Operations {
+    pub before: Allow = .No
+    pub after: Allow = .No
+    pub combine: Allow = .No
+}
+
+@derive(Copy, Eq)
+pub struct Instruction {
+    pub operation: Operation
+    pub blocked: bool = false
+    pub axis: Axis = .Vertical
+}
+
+/// What dropping on a list item would do, or `.None` if it allows nothing.
+///
+/// With combining, the first and last quarters are for reordering and the middle combines. Without,
+/// each half reorders.
+pub fn list_instruction(rect: Rect, input: Input, ops: Operations, axis: Axis = .Vertical) -> Option<Instruction> {
+    let (at, start, size) = if axis == .Vertical { (input.y, rect.y, rect.h) } else { (input.x, rect.x, rect.w) }
+    let before = ops.before != .No
+    let after = ops.after != .No
+    let operation: Operation = if ops.combine != .No {
+        if before && at <= start + size / 4.0 { .Before }
+        else if after && at >= start + size - size / 4.0 { .After }
+        else { .Combine }
+    } else if before && after {
+        if at < start + size / 2.0 { .Before } else { .After }
+    } else if before { .Before } else if after { .After } else { return .None }
+    let allow = match operation { .Before => ops.before, .After => ops.after, .Combine => ops.combine }
+    .Some(Instruction { operation, blocked: allow == .Blocked, axis })
+}
+
+/// How a tree item is shown, which decides where things can go around it.
+@derive(Copy, Eq)
+pub enum TreeMode {
+    Standard
+    /// Its children are shown below it, so nothing can go directly after it.
+    Expanded
+    /// It ends its group, so the space before its indent can move things out to a level above.
+    LastInGroup
+}
+
+@derive(Copy, Eq)
+pub enum TreeMove {
+    Above
+    Below
+    /// Into the item, as its child.
+    Child
+    /// After the item, but at a level further out. 0 is the root.
+    Reparent { level: u64 }
+}
+
+/// A tree item, whose rect is as wide as the tree.
+@derive(Copy, Eq)
+pub struct TreeItem {
+    pub rect: Rect
+    /// How deep it is. 0 is the root.
+    pub level: u64
+    /// Points that each level is indented by.
+    pub indent: f32
+    pub mode: TreeMode = .Standard
+}
+
+/// What dropping on a tree item would do.
+pub fn tree_move(item: TreeItem, input: Input) -> TreeMove {
+    let r = item.rect
+    if item.mode == .LastInGroup && input.x < r.x + item.indent * item.level.to_f32() {
+        if input.y < r.y + r.h / 2.0 { return .Above }
+        // The indent is more than 0 here, unless the pointer is left of the whole tree.
+        let level = if item.indent > 0.0 { (std.num.max(input.x - r.x, 0.0) / item.indent).to_u64() } else { 0 }
+        return .Reparent(level)
+    }
+    if input.y <= r.y + r.h / 4.0 { return .Above }
+    if item.mode != .Expanded && input.y >= r.y + r.h - r.h / 4.0 { return .Below }
+    .Child
+}

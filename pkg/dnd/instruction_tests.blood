@@ -1,0 +1,55 @@
+namespace dnd.instruction_tests
+
+const R: dnd.Rect = dnd.Rect { x: 0.0, y: 0.0, w: 200.0, h: 40.0 }
+
+priv fn op(y: f32, ops: dnd.Operations) -> Option<dnd.Operation> {
+    match dnd.list_instruction(R, dnd.Input.at(100.0, y), ops) { .Some(i) => .Some(i.operation), .None => .None }
+}
+
+test "with everything allowed, the quarters reorder and the middle combines" {
+    let ops = dnd.Operations { before: .Yes, after: .Yes, combine: .Yes }
+    assert op(10.0, ops) == .Some(.Before) && op(10.1, ops) == .Some(.Combine)
+    assert op(29.9, ops) == .Some(.Combine) && op(30.0, ops) == .Some(.After)
+}
+
+test "what isn't allowed gives its part to the others" {
+    let halves = dnd.Operations { before: .Yes, after: .Yes }
+    assert op(19.9, halves) == .Some(.Before) && op(20.0, halves) == .Some(.After)
+    let no_after = dnd.Operations { before: .Yes, combine: .Yes }
+    assert op(5.0, no_after) == .Some(.Before) && op(39.0, no_after) == .Some(.Combine)
+    assert op(39.0, dnd.Operations { before: .Yes }) == .Some(.Before)
+    assert op(1.0, dnd.Operations { after: .Yes }) == .Some(.After)
+    assert op(20.0, dnd.Operations {}).is_none()
+}
+
+test "a blocked operation keeps its part and says it is blocked" {
+    let ops = dnd.Operations { before: .Blocked, after: .Yes }
+    assert dnd.list_instruction(R, dnd.Input.at(0.0, 5.0), ops) == .Some(dnd.Instruction { operation: .Before, blocked: true })
+    assert dnd.list_instruction(R, dnd.Input.at(0.0, 35.0), ops) == .Some(dnd.Instruction { operation: .After })
+}
+
+test "a horizontal list goes by x" {
+    let ops = dnd.Operations { before: .Yes, after: .Yes }
+    assert dnd.list_instruction(R, dnd.Input.at(150.0, 1.0), ops, .Horizontal) == .Some(dnd.Instruction { operation: .After, axis: .Horizontal })
+}
+
+priv fn tree(mode: dnd.TreeMode, x: f32, y: f32) -> dnd.TreeMove {
+    dnd.tree_move(dnd.TreeItem { rect: R, level: 2, indent: 20.0, mode }, dnd.Input.at(x, y))
+}
+
+test "a tree item takes things above, below and inside" {
+    assert tree(.Standard, 100.0, 10.0) == .Above && tree(.Standard, 100.0, 20.0) == .Child && tree(.Standard, 100.0, 30.0) == .Below
+    assert tree(.Standard, 5.0, 20.0) == .Child
+}
+
+test "nothing goes below an expanded item except its children" {
+    assert tree(.Expanded, 100.0, 10.0) == .Above && tree(.Expanded, 100.0, 39.0) == .Child
+}
+
+test "left of the last item in a group, things move out to the level under the pointer" {
+    assert tree(.LastInGroup, 5.0, 19.0) == .Above
+    assert tree(.LastInGroup, 5.0, 20.0) == .Reparent(0) && tree(.LastInGroup, 25.0, 30.0) == .Reparent(1)
+    assert tree(.LastInGroup, -3.0, 30.0) == .Reparent(0)
+    // On the item itself it acts like any other.
+    assert tree(.LastInGroup, 40.0, 20.0) == .Child && tree(.LastInGroup, 40.0, 39.0) == .Below
+}

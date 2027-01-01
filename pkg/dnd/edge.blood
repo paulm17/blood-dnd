@@ -1,0 +1,62 @@
+// Derived from Pragmatic drag and drop, packages/hitbox/src (attach-closest-edge.ts,
+// get-reorder-destination-index.ts) and packages/core/src/public-utils/reorder.ts.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated to Blood. The edge is returned instead of hidden in the target's data, and a
+// list is reordered in place.
+
+/// Finds which edge of a zone the pointer is nearest to, and what that means for a list's order.
+namespace dnd
+
+@derive(Copy, Eq)
+pub enum Edge {
+    Top
+    Right
+    Bottom
+    Left
+}
+
+/// Which way a list runs.
+@derive(Copy, Eq)
+pub enum Axis {
+    Vertical
+    Horizontal
+}
+
+/// The edge among `allowed` that the pointer is nearest to, or `.None` if none are allowed. Of two
+/// that are equally near, the one listed first wins.
+pub fn closest_edge(rect: Rect, input: Input, allowed: [Edge]) -> Option<Edge> {
+    let best: Option<Edge> = .None
+    let least: f32 = 0.0
+    for edge in allowed {
+        let d = distance(rect, input, edge)
+        if best.is_none() || d < least { best = .Some(edge); least = d }
+    }
+    best
+}
+
+priv fn distance(r: Rect, at: Input, edge: Edge) -> f32 {
+    match edge {
+        .Top => (at.y - r.y).abs()
+        .Right => (r.x + r.w - at.x).abs()
+        .Bottom => (r.y + r.h - at.y).abs()
+        .Left => (at.x - r.x).abs()
+    }
+}
+
+/// Where the item at `from` ends up when it is dropped on an edge of the item at `target`: its index
+/// once it has been taken out and put back. Without an edge it takes the target's place.
+pub fn landing_index(from: u64, target: u64, edge: Option<Edge>) -> u64 {
+    if from == target { return from }
+    let .Some(side) = edge else { return target }
+    let after = side == .Bottom || side == .Right
+    if from < target { if after { target } else { target - 1 } } else { if after { target + 1 } else { target } }
+}
+
+/// Takes out the item at `from` and puts it back at `to`, moving those between. Does nothing if
+/// either is past the end.
+pub fn reorder<T>(mut items: Vec<T>, from: u64, to: u64) {
+    if from >= items.len() || to >= items.len() { return }
+    let at = from
+    while at < to { items.swap(at, at + 1); at += 1 }
+    while at > to { items.swap(at, at - 1); at -= 1 }
+}
