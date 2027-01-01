@@ -3,3 +3,9 @@ namespace dnd.ui.convert_tests
 test "a ui rect keeps its place and size" {
     assert dnd.ui.to_rect(ui.Rect.new(1.0, 2.0, 3.0, 4.0)) == dnd.Rect.new(1.0, 2.0, 3.0, 4.0)
 }
+
+test "each modifier becomes its own counterpart" {
+    assert dnd.ui.to_mods(ui.Mods { opt: true }) == dnd.Mods { alt: true }
+    assert dnd.ui.to_mods(ui.Mods { cmd: true }) == dnd.Mods { meta: true }
+    assert dnd.ui.to_mods(ui.Mods { shift: true, ctrl: true }) == dnd.Mods { shift: true, ctrl: true }
+}

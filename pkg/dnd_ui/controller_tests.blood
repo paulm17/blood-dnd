@@ -1,0 +1,167 @@
+namespace dnd.ui.controller_tests
+
+@derive(Copy)
+priv enum Msg { Drag { signal: dnd.ui.Signal<u64> }, Press }
+
+/// A window of 200 by 100 with a 50 wide card, a gap, and two 50 wide zones with 20 between them.
+priv struct App {
+    drag: dnd.ui.Controller<u64, str> = dnd.ui.Controller.new<u64, str>()
+    log: Vec<str> = []
+    presses: u64 = 0
+    hide_card: bool = false
+    /// Space above the zones.
+    drop_by: f32 = 0.0
+}
+
+impl ui.App<Msg> for App {
+    fn draw(s: App, mut v: ui.View<Msg>) {
+        v.row("root", ui.Box { h: .Fixed(50.0) }) { mut v =>
+            if !s.hide_card {
+                v.col("card", ui.Box { w: .Fixed(50.0), h: .Fixed(50.0) }) { mut v =>
+                    v.button_box("press", "Press", .Fixed(50.0), .Fixed(20.0), ui.StyleId.none(), .Press)
+                }
+                dnd.ui.draggable(mut v, s.drag, 7) { signal => .Drag { signal } }
+            }
+            v.col("zones", ui.Box { w: .Fixed(120.0) }) { mut v =>
+                v.spacer("above", .Fill, .Fixed(s.drop_by))
+                v.row("pair", ui.Box { gap: 20.0 }) { mut v =>
+                    v.col("a", ui.Box { w: .Fixed(50.0), h: .Fixed(50.0) }) { _v => }
+                    v.col("b", ui.Box { w: .Fixed(50.0), h: .Fixed(50.0) }) { _v => }
+                }
+            }
+        }
+    }
+    fn on(mut s: App, msg: Msg, mut _c: ui.Cmds<Msg>) {
+        match msg {
+            .Press => s.presses += 1
+            .Drag { signal } => follow(mut s, signal)
+        }
+    }
+}
+
+priv fn follow(mut s: App, signal: dnd.ui.Signal<u64>) {
+    let events = s.drag.handle(signal) { zone, _at, _source => .Some(dnd.Offer { data: zone.data.clone() }) }
+    for e in events { s.log.push(line(e)) }
+}
+
+priv fn line(e: dnd.Event<u64, str>) -> str {
+    let kind = match e.kind { .Start => "start", .TargetChange => "change", .Move => "move", .Drop => if e.cancelled { "cancel" } else { "drop" } }
+    "$kind ${std.text.join([t.data.clone() for t in e.current.targets], ",")}"
+}
+
+const PAIR: ui.Id = ui.Id.root().child("root").child("zones").child("pair")
+
+priv fn zones() -> Vec<dnd.ui.Zone<str>> {
+    [dnd.ui.Zone { id: PAIR.child("a"), data: "a" }, dnd.ui.Zone { id: PAIR.child("b"), data: "b" }]
+}
+
+/// Draws the app and measures the zones, like a turn of a window loop.
+priv fn turn(mut w: ui.Scene<Msg>, mut app: App) {
+    w.invalidate()
+    for _ in 0..2 {
+        let shell = ui.FakeShell {}
+        let _ = w.step(app, mut shell, ui.OutlineText {})
+    }
+    if app.drag.sync(w, zones()) is .Some(signal) {
+        let cmds = ui.Cmds.new<Msg>()
+        app.on(.Drag { signal }, mut cmds)
+    }
+}
+
+priv fn open(mut app: App) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(128, 200.0, 100.0)
+    turn(mut w, mut app)
+    w
+}
+
+/// Sends an input and returns what the app was told because of it.
+priv fn send(mut w: ui.Scene<Msg>, mut app: App, what: ui.Input) -> str {
+    app.log = []
+    w.input(mut app, what)
+    turn(mut w, mut app)
+    std.text.join(app.log, "; ")
+}
+
+priv fn press(mut w: ui.Scene<Msg>, mut app: App) {
+    assert send(mut w, mut app, .Move { x: 25.0, y: 35.0 }) == ""
+    assert send(mut w, mut app, .Down { x: 25.0, y: 35.0 }) == ""
+}
+
+test "a card is dragged over the zones and dropped on one" {
+    let app = App {}
+    let w = open(mut app)
+    press(mut w, mut app)
+    assert send(mut w, mut app, .Move { x: 27.0, y: 35.0 }) == ""
+    assert !app.drag.is_dragging()
+    assert send(mut w, mut app, .Move { x: 75.0, y: 25.0 }) == "start ; change a; move a"
+    assert app.drag.is_dragging() && app.drag.source() == .Some(7)
+    assert send(mut w, mut app, .Move { x: 110.0, y: 25.0 }) == "change ; move "
+    assert send(mut w, mut app, .Move { x: 145.0, y: 25.0 }) == "change b; move b"
+    assert send(mut w, mut app, .Up { x: 145.0, y: 25.0 }) == "drop b"
+    assert !app.drag.is_dragging()
+    assert send(mut w, mut app, .Move { x: 75.0, y: 25.0 }) == ""
+}
+
+test "a press that hardly moves is not a drag" {
+    let app = App {}
+    let w = open(mut app)
+    press(mut w, mut app)
+    assert send(mut w, mut app, .Move { x: 27.0, y: 37.0 }) == ""
+    assert send(mut w, mut app, .Up { x: 27.0, y: 37.0 }) == ""
+    assert send(mut w, mut app, .Move { x: 30.0, y: 45.0 }) == ""
+}
+
+test "Escape and losing the pointer call the drag off, and letting go later does nothing" {
+    let ends: [ui.Input; 2] = [.Key { key: .Escape, mods: ui.Mods {} }, .Cancel]
+    for i in 0..2 {
+        let app = App {}
+        let w = open(mut app)
+        press(mut w, mut app)
+        let _ = send(mut w, mut app, .Move { x: 75.0, y: 25.0 })
+        assert send(mut w, mut app, ends[i].clone()) == "change ; cancel "
+        assert send(mut w, mut app, .Move { x: 145.0, y: 25.0 }) == ""
+        assert send(mut w, mut app, .Up { x: 145.0, y: 25.0 }) == ""
+    }
+}
+
+test "outside the window there are no targets, and coming back finds them again" {
+    let app = App {}
+    let w = open(mut app)
+    press(mut w, mut app)
+    let _ = send(mut w, mut app, .Move { x: 75.0, y: 25.0 })
+    assert send(mut w, mut app, .Move { x: 75.0, y: -20.0 }) == "change "
+    assert send(mut w, mut app, .Move { x: 75.0, y: 25.0 }) == "change a; move a"
+}
+
+test "zones that move under a still pointer are noticed" {
+    let app = App {}
+    let w = open(mut app)
+    press(mut w, mut app)
+    let _ = send(mut w, mut app, .Move { x: 75.0, y: 25.0 })
+    app.log = []
+    app.drop_by = 40.0
+    turn(mut w, mut app)
+    assert app.log == ["change ", "move "]
+    turn(mut w, mut app)
+    assert app.log.len() == 2
+}
+
+test "the drag is called off when the dragged node goes away" {
+    let app = App {}
+    let w = open(mut app)
+    press(mut w, mut app)
+    let _ = send(mut w, mut app, .Move { x: 75.0, y: 25.0 })
+    app.log = []
+    app.hide_card = true
+    turn(mut w, mut app)
+    assert app.log == ["change ", "cancel "] && !app.drag.is_dragging()
+}
+
+test "a button on a card still works" {
+    let app = App {}
+    let w = open(mut app)
+    assert send(mut w, mut app, .Move { x: 25.0, y: 10.0 }) == ""
+    assert send(mut w, mut app, .Down { x: 25.0, y: 10.0 }) == ""
+    assert send(mut w, mut app, .Up { x: 25.0, y: 10.0 }) == ""
+    assert app.presses == 1 && !app.drag.is_dragging()
+}

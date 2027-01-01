@@ -36,7 +36,7 @@ pub fn Drag.location<S, T: std.Clone>(d: Drag<S, T>) -> Option<Location<T>> {
 
 /// Starts dragging `source`. Does nothing during another drag.
 pub fn Drag.start<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
-    mut d: Drag<S, T>, move source: S, input: Input, zones: [Zone], offer: (Zone, Input, S) -> Option<Offer<T>>,
+    mut d: Drag<S, T>, move source: S, input: Input, zones: [Zone<T>], offer: (Zone<T>, Input, S) -> Option<Offer<T>>,
 ) -> Vec<Event<S, T>> {
     if d.is_active() { return [] }
     let initial = Location { input, targets: targets_at(zones, source, input, offer) }
@@ -49,7 +49,7 @@ pub fn Drag.start<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
 
 /// The pointer moved, or something under it may have changed.
 pub fn Drag.move_to<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
-    mut d: Drag<S, T>, input: Input, zones: [Zone], offer: (Zone, Input, S) -> Option<Offer<T>>,
+    mut d: Drag<S, T>, input: Input, zones: [Zone<T>], offer: (Zone<T>, Input, S) -> Option<Offer<T>>,
 ) -> Vec<Event<S, T>> {
     let .Some(a) = std.mem.replace(mut d.active, .None) else { return [] }
     let out: Vec<Event<S, T>> = []

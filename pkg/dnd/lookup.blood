@@ -11,50 +11,49 @@ namespace dnd
 /// `zones` are in the order they are drawn: where two overlap the later one is hit, so a zone comes
 /// after the one it is inside. From there the search goes up through the parents. `offer` is asked
 /// about each, and answers `.None` to refuse, which doesn't stop the zones around it from accepting.
-pub fn targets_at<S, T>(
-    zones: [Zone], source: S, input: Input, offer: (Zone, Input, S) -> Option<Offer<T>>,
+pub fn targets_at<S, T: std.Clone>(
+    zones: [Zone<T>], source: S, input: Input, offer: (Zone<T>, Input, S) -> Option<Offer<T>>,
 ) -> Vec<Target<T>> {
     let out: Vec<Target<T>> = []
     let at = hit(zones, input)
     // No path is longer than the list, so parents that form a loop can't trap the search.
     for _ in 0..zones.len() {
         let .Some(ix) = at else { break }
-        let zone = zones[ix]
-        if offer(zone, input, source) is .Some(o) {
-            out.push(Target { key: zone.key, data: o.data, effect: o.effect })
+        if offer(zones[ix], input, source) is .Some(o) {
+            out.push(Target { key: zones[ix].key, data: o.data.clone(), effect: o.effect })
         }
-        at = parent_of(zones, zone)
+        at = find_parent(zones, ix)
     }
     out
 }
 
 /// The topmost zone under the pointer.
-fn hit(zones: [Zone], input: Input) -> Option<u64> {
+fn hit<T>(zones: [Zone<T>], input: Input) -> Option<u64> {
     let ix = zones.len()
     while ix > 0 {
         ix -= 1
-        if zones[ix].rect.contains(input.x, input.y) && is_reachable(zones, zones[ix], input) { return .Some(ix) }
+        if zones[ix].rect.contains(input.x, input.y) && is_reachable(zones, ix, input) { return .Some(ix) }
     }
     .None
 }
 
 /// Whether no zone around this one clips it away at the pointer.
-priv fn is_reachable(zones: [Zone], zone: Zone, input: Input) -> bool {
-    let at = parent_of(zones, zone)
+priv fn is_reachable<T>(zones: [Zone<T>], zone: u64, input: Input) -> bool {
+    let at = find_parent(zones, zone)
     for _ in 0..zones.len() {
         let .Some(ix) = at else { return true }
         if zones[ix].clips && !zones[ix].rect.contains(input.x, input.y) { return false }
-        at = parent_of(zones, zones[ix])
+        at = find_parent(zones, ix)
     }
     true
 }
 
-priv fn parent_of(zones: [Zone], zone: Zone) -> Option<u64> {
-    let .Some(key) = zone.parent else { return .None }
+priv fn find_parent<T>(zones: [Zone<T>], zone: u64) -> Option<u64> {
+    let .Some(key) = zones[zone].parent else { return .None }
     find(zones, key)
 }
 
-fn find(zones: [Zone], key: u64) -> Option<u64> {
+fn find<T>(zones: [Zone<T>], key: u64) -> Option<u64> {
     for i in 0..zones.len() { if zones[i].key == key { return .Some(i) } }
     .None
 }
@@ -65,7 +64,7 @@ fn find(zones: [Zone], key: u64) -> Option<u64> {
 /// the targets around it are the same as before, and no other target has taken its place. It keeps
 /// the data and effect it had, so the last edge it was over, for example, isn't lost.
 pub fn next_targets<S, T: std.Clone>(
-    zones: [Zone], source: S, input: Input, current: [Target<T>], offer: (Zone, Input, S) -> Option<Offer<T>>,
+    zones: [Zone<T>], source: S, input: Input, current: [Target<T>], offer: (Zone<T>, Input, S) -> Option<Offer<T>>,
 ) -> Vec<Target<T>> {
     let fresh = targets_at(zones, source, input, offer)
     if fresh.len() >= current.len() { return fresh }

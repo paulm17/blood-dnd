@@ -1,12 +1,12 @@
 namespace dnd.drag_tests
 
 /// Two zones side by side, 10 wide, with a gap of 10.
-const ZONES: [dnd.Zone; 2] = [
-    dnd.Zone { key: 1, rect: dnd.Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 } },
-    dnd.Zone { key: 2, rect: dnd.Rect { x: 20.0, y: 0.0, w: 10.0, h: 10.0 } },
+const ZONES: [dnd.Zone<u64>; 2] = [
+    dnd.Zone { key: 1, data: 0, rect: dnd.Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 } },
+    dnd.Zone { key: 2, data: 0, rect: dnd.Rect { x: 20.0, y: 0.0, w: 10.0, h: 10.0 } },
 ]
 
-priv fn offer(_zone: dnd.Zone, input: dnd.Input, _source: str) -> Option<dnd.Offer<u64>> {
+priv fn offer(_zone: dnd.Zone<u64>, input: dnd.Input, _source: str) -> Option<dnd.Offer<u64>> {
     .Some(dnd.Offer { data: input.x.to_u64() })
 }
 

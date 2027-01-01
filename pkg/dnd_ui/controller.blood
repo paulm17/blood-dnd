@@ -1,0 +1,173 @@
+/// Runs drags in a `ui` window.
+///
+/// The app keeps a `Controller`. It marks nodes with `draggable`, passes the signals they send to
+/// `Controller.handle`, and calls `Controller.sync_window` after each turn of its window loop so that
+/// the controller knows where the drop zones are.
+namespace dnd.ui
+
+/// How far the pointer moves, in points, before a press becomes a drag.
+pub const THRESHOLD: f32 = 4.0
+
+@derive(Copy, Eq)
+pub enum Gesture {
+    Press
+    Move
+    Release
+    Cancel
+}
+
+/// What a draggable node tells the app. Pass it to `Controller.handle`.
+@derive(Copy, Eq)
+pub struct Signal<S> {
+    pub gesture: Gesture
+    /// The node that was pressed.
+    pub id: ui.Id
+    pub source: S
+    /// In window coordinates.
+    pub input: dnd.Input
+}
+
+/// A node that things can be dropped on.
+@derive(Copy)
+pub struct Zone<T> {
+    pub id: ui.Id
+    /// The app's data about it, which `handle` passes to `offer`.
+    pub data: T
+    /// The nearest zone that this one is inside.
+    pub parent: Option<ui.Id> = .None
+    /// The zones inside it scroll, and can't be reached where they are scrolled out of it.
+    pub clips: bool = false
+}
+
+@derive(Copy)
+priv struct Press<S> {
+    id: ui.Id
+    source: S
+    input: dnd.Input
+}
+
+pub struct Controller<S, T> {
+    priv drag: dnd.Drag<S, T>
+    priv press: Option<Press<S>> = .None
+    /// The pointer as of the last signal.
+    priv last: dnd.Input = dnd.Input { x: 0.0, y: 0.0 }
+    priv zones: Vec<dnd.Zone<T>> = []
+    priv viewport: Option<dnd.Rect> = .None
+}
+
+pub fn Controller.new<S, T>() -> Controller<S, T> { Controller { drag: dnd.Drag.new<S, T>() } }
+
+pub fn Controller.is_dragging<S, T>(c: Controller<S, T>) -> bool { c.drag.is_active() }
+
+/// What is being dragged.
+pub fn Controller.source<S: std.Clone, T>(c: Controller<S, T>) -> Option<S> { c.drag.source() }
+
+/// Where the drag is, and its targets.
+pub fn Controller.location<S, T: std.Clone>(c: Controller<S, T>) -> Option<dnd.Location<T>> { c.drag.location() }
+
+/// The key that `dnd` events use for a node.
+pub fn key_of(id: ui.Id) -> u64 { id.bits }
+
+/// Lets the node that was just closed be dragged. `send` wraps its signals in the app's message.
+///
+/// Keep the node in the view while it is dragged: if it goes away, the drag is cancelled.
+pub fn draggable<Msg, S: std.Clone, T>(mut v: ui.View<Msg>, c: Controller<S, T>, source: S, send: (Signal<S>) -> Msg) {
+    let id = v.last_id()
+    let held = match c.press { .Some(p) => p.id == id, .None => false }
+    v.on_input { move ev =>
+        let gesture: Option<Gesture> = match ev.kind {
+            .Down { button: .Left, .. } => .Some(.Press)
+            .Move if held => .Some(.Move)
+            .Up { button: .Left } if held => .Some(.Release)
+            .Cancel if held => .Some(.Cancel)
+            .Key { key: .Escape, .. } if held => .Some(.Cancel)
+            _ => .None
+        }
+        let .Some(gesture) = gesture else { return .Pass }
+        // A key press has no position, and a cancel keeps the last one.
+        let input = dnd.Input { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y, mods: dnd.ui.to_mods(ev.mods) }
+        .Send(send(Signal { gesture, id, source: source.clone(), input }))
+    }
+}
+
+/// Follows a signal and returns what happened, in order. `offer` is asked about each zone under the
+/// pointer, and answers `.None` to refuse.
+pub fn Controller.handle<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
+    mut c: Controller<S, T>, signal: Signal<S>, offer: (dnd.Zone<T>, dnd.Input, S) -> Option<dnd.Offer<T>>,
+) -> Vec<dnd.Event<S, T>> {
+    if signal.gesture == .Press {
+        let out = c.drag.cancel()
+        c.press = .Some(Press { id: signal.id, source: signal.source.clone(), input: signal.input })
+        c.last = signal.input
+        return out
+    }
+    let .Some(press) = c.press.clone() else { return [] }
+    if press.id != signal.id { return [] }
+    match signal.gesture {
+        .Release => { c.press = .None; c.drag.drop(signal.input) }
+        .Cancel => { c.press = .None; c.drag.cancel() }
+        _ => {
+            c.last = signal.input
+            let outside = match c.viewport { .Some(r) => !r.contains(signal.input.x, signal.input.y), .None => false }
+            drag_to(mut c.drag, press, signal.input, outside, c.zones, offer)
+        }
+    }
+}
+
+/// Starts the drag if the pointer has gone far enough, and moves it.
+priv fn drag_to<S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
+    mut drag: dnd.Drag<S, T>, press: Press<S>, input: dnd.Input, outside: bool, zones: [dnd.Zone<T>],
+    offer: (dnd.Zone<T>, dnd.Input, S) -> Option<dnd.Offer<T>>,
+) -> Vec<dnd.Event<S, T>> {
+    let out: Vec<dnd.Event<S, T>> = []
+    if !drag.is_active() {
+        let (dx, dy) = (input.x - press.input.x, input.y - press.input.y)
+        if dx * dx + dy * dy < THRESHOLD * THRESHOLD { return [] }
+        out = drag.start(press.source.clone(), press.input, zones, offer)
+    }
+    let more = if outside { drag.leave() } else { drag.move_to(input, zones, offer) }
+    for e in move more { out.push(move e) }
+    out
+}
+
+/// Measures the zones in `scene`. List a zone after the one it is inside. Zones that aren't on screen
+/// are left out.
+///
+/// If this returns a signal, send it to the app like one from `draggable`. It means that the zones
+/// moved under the pointer during a drag, or that the dragged node is gone.
+pub fn Controller.sync<Msg, S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
+    mut c: Controller<S, T>, scene: ui.Scene<Msg>, zones: [Zone<T>],
+) -> Option<Signal<S>> {
+    let found: Vec<dnd.Zone<T>> = []
+    for z in zones {
+        let .Some(r) = scene.rect_of(z.id) else { continue }
+        let parent: Option<u64> = match z.parent { .Some(id) => .Some(id.bits), .None => .None }
+        found.push(dnd.Zone { key: z.id.bits, data: z.data.clone(), parent, rect: dnd.ui.to_rect(r), clips: z.clips })
+    }
+    let moved = !is_same_places(found, c.zones)
+    c.zones = move found
+    let size = scene.vp()
+    c.viewport = .Some(dnd.Rect.new(0.0, 0.0, size.w, size.h))
+    let .Some(press) = c.press.clone() else { return .None }
+    let gone = scene.rect_of(press.id).is_none()
+    if !gone && !(moved && c.drag.is_active()) { return .None }
+    .Some(Signal { gesture: if gone { .Cancel } else { .Move }, id: press.id, source: press.source.clone(), input: c.last })
+}
+
+priv fn is_same_places<T>(a: [dnd.Zone<T>], b: [dnd.Zone<T>]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].key != b[i].key || a[i].rect != b[i].rect { return false } }
+    true
+}
+
+/// `sync` for a window of `ui.app.Runner`. Call it after each `Runner.next`.
+pub fn Controller.sync_window<WinId: std.Copy + std.Eq, Msg, S: std.Clone + std.Storable, T: std.Clone + std.Storable>(
+    mut c: Controller<S, T>, mut r: ui.app.Runner<WinId, Msg>, window: WinId, zones: [Zone<T>],
+) -> Option<Signal<S>> {
+    // `take_slot` is the only way to the scene, as `Runner` doesn't lend it.
+    let .Some(ix) = r.find_slot(window) else { return .None }
+    let .Some(slot) = r.take_slot(ix) else { return .None }
+    let signal = c.sync(slot.session.scene, zones)
+    r.restore_slot(ix, move slot)
+    signal
+}

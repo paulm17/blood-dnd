@@ -1,20 +1,20 @@
 namespace dnd.lookup_tests
 
 /// A board (1) with two columns (2, 3). Column 2 holds cards 4 and 5.
-priv fn board() -> Vec<dnd.Zone> {
+priv fn board() -> Vec<dnd.Zone<u64>> {
     [
-        dnd.Zone { key: 1, rect: dnd.Rect.new(0.0, 0.0, 200.0, 100.0) },
-        dnd.Zone { key: 2, parent: .Some(1), rect: dnd.Rect.new(0.0, 0.0, 90.0, 100.0) },
-        dnd.Zone { key: 3, parent: .Some(1), rect: dnd.Rect.new(110.0, 0.0, 90.0, 100.0) },
-        dnd.Zone { key: 4, parent: .Some(2), rect: dnd.Rect.new(0.0, 0.0, 90.0, 40.0) },
-        dnd.Zone { key: 5, parent: .Some(2), rect: dnd.Rect.new(0.0, 40.0, 90.0, 40.0) },
+        dnd.Zone { key: 1, data: 1, rect: dnd.Rect.new(0.0, 0.0, 200.0, 100.0) },
+        dnd.Zone { key: 2, data: 2, parent: .Some(1), rect: dnd.Rect.new(0.0, 0.0, 90.0, 100.0) },
+        dnd.Zone { key: 3, data: 3, parent: .Some(1), rect: dnd.Rect.new(110.0, 0.0, 90.0, 100.0) },
+        dnd.Zone { key: 4, data: 4, parent: .Some(2), rect: dnd.Rect.new(0.0, 0.0, 90.0, 40.0) },
+        dnd.Zone { key: 5, data: 5, parent: .Some(2), rect: dnd.Rect.new(0.0, 40.0, 90.0, 40.0) },
     ]
 }
 
 /// Keys of the targets at a point, when the zone `refuses` takes nothing.
-priv fn keys(zones: [dnd.Zone], x: f32, y: f32, refuses: u64 = 0) -> Vec<u64> {
+priv fn keys(zones: [dnd.Zone<u64>], x: f32, y: f32, refuses: u64 = 0) -> Vec<u64> {
     let found = dnd.targets_at<u64, u64>(zones, 9, dnd.Input.at(x, y)) { zone, _, _ =>
-        if zone.key == refuses { .None } else { .Some(dnd.Offer { data: zone.key * 10 }) }
+        if zone.key == refuses { .None } else { .Some(dnd.Offer { data: zone.data * 10 }) }
     }
     [t.key for t in found]
 }
@@ -33,7 +33,7 @@ test "a zone that refuses is skipped, and those around it still accept" {
 
 test "where zones overlap, the later one is hit and the other is not a target" {
     let zones = board()
-    zones.push(dnd.Zone { key: 6, rect: dnd.Rect.new(0.0, 30.0, 50.0, 50.0) })
+    zones.push(dnd.Zone { key: 6, data: 6, rect: dnd.Rect.new(0.0, 30.0, 50.0, 50.0) })
     assert keys(zones, 10.0, 50.0) == [6]
     // Refusing doesn't let the drop fall through to what is underneath.
     assert keys(zones, 10.0, 50.0, 6).is_empty()
@@ -41,7 +41,7 @@ test "where zones overlap, the later one is hit and the other is not a target" {
 
 test "a zone that sticks out of its parent still has it as a target, unless the parent clips" {
     let zones = board()
-    zones.push(dnd.Zone { key: 7, parent: .Some(3), rect: dnd.Rect.new(110.0, 90.0, 90.0, 40.0) })
+    zones.push(dnd.Zone { key: 7, data: 7, parent: .Some(3), rect: dnd.Rect.new(110.0, 90.0, 90.0, 40.0) })
     assert keys(zones, 120.0, 120.0) == [7, 3, 1]
     zones[2].clips = true
     assert keys(zones, 120.0, 120.0).is_empty()
@@ -49,18 +49,20 @@ test "a zone that sticks out of its parent still has it as a target, unless the 
 }
 
 test "the zone is asked with the source and pointer, and its answer is kept" {
-    let found = dnd.targets_at<str, str>(board(), "ace", dnd.Input.at(150.0, 50.0)) { zone, input, source =>
-        .Some(dnd.Offer { data: "$source ${zone.key} ${input.x.to_u64()}", effect: .Copy })
+    let r = dnd.Rect.new(0.0, 0.0, 200.0, 100.0)
+    let named = [dnd.Zone { key: 1, data: "board", rect: r }, dnd.Zone { key: 3, data: "done", parent: .Some(1), rect: r }]
+    let found = dnd.targets_at<str, str>(named, "ace", dnd.Input.at(150.0, 50.0)) { zone, input, source =>
+        .Some(dnd.Offer { data: "$source ${zone.data} ${input.x.to_u64()}", effect: .Copy })
     }
     assert found == [
-        dnd.Target { key: 3, data: "ace 3 150", effect: .Copy },
-        dnd.Target { key: 1, data: "ace 1 150", effect: .Copy },
+        dnd.Target { key: 3, data: "ace done 150", effect: .Copy },
+        dnd.Target { key: 1, data: "ace board 150", effect: .Copy },
     ]
 }
 
 test "an unknown parent ends the search, and parents in a loop don't trap it" {
     let r = dnd.Rect.new(0.0, 0.0, 10.0, 10.0)
-    assert keys([dnd.Zone { key: 1, parent: .Some(99), rect: r }], 5.0, 5.0) == [1]
-    let ring = keys([dnd.Zone { key: 1, parent: .Some(2), rect: r }, dnd.Zone { key: 2, parent: .Some(1), rect: r }], 5.0, 5.0)
+    assert keys([dnd.Zone { key: 1, data: 1, parent: .Some(99), rect: r }], 5.0, 5.0) == [1]
+    let ring = keys([dnd.Zone { key: 1, data: 1, parent: .Some(2), rect: r }, dnd.Zone { key: 2, data: 2, parent: .Some(1), rect: r }], 5.0, 5.0)
     assert ring == [2, 1]
 }
