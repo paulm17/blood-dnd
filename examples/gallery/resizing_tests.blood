@@ -16,6 +16,17 @@ test "the line changes the width, within limits, and Escape puts it back" {
     assert t.app.s.resizing.width == 440.0
 }
 
+test "the pointer shows that the line changes the width, also during the drag" {
+    let t = gallery.bench_tests.Bench.open(.Resizing)
+    let (x, y) = t.middle(gallery.resizing.LINE)
+    t.send(.Move { x: x + 60.0, y })
+    assert t.w.cursor() == .Default
+    t.send(.Move { x, y })
+    assert t.w.cursor() == .ResizeEW
+    t.hold([(x, y), (x + 400.0, y)])
+    assert t.w.cursor() == .ResizeEW
+}
+
 test "the squares fill the room there is" {
     assert gallery.resizing.per_row(40.0) == 1 && gallery.resizing.per_row(87.0) == 1 && gallery.resizing.per_row(88.0) == 2
 }

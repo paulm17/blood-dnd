@@ -310,6 +310,7 @@ priv fn grips(mut v: ui.View<Msg>, s: State) {
             v.rect("line", ui.Box { w: .Fixed(2.0), h: .Fill, style: blue })
             v.end(move box)
             v.describe(ui.SELECTABLE, "Resize ${TITLES[s.columns[at]]}")
+            v.cursor(.ResizeEW)
             dnd.ui.draggable(mut v, s.drag, Thing.Edge { at }) { signal => .Drag { signal } }
         }
     }

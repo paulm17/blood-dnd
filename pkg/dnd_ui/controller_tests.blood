@@ -207,14 +207,13 @@ impl ui.App<Msg> for Row {
         }
     }
     fn on(mut s: Row, msg: Msg, mut _c: ui.Cmds<Msg>) {
-        if msg is .Drag(signal) { row_on(mut s, signal) }
+        if msg is .Drag(signal) {
+            s.last = signal.id
+            if s.drag.is_click(signal) { s.clicks += 1 }
+            // Blood before 0.0.30 refused this callback inside an `impl`.
+            let _ = s.drag.handle(signal) { _zone, _at, _source => .None }
+        }
     }
-}
-
-priv fn row_on(mut s: Row, signal: dnd.ui.Signal<u64>) {
-    s.last = signal.id
-    if s.drag.is_click(signal) { s.clicks += 1 }
-    let _ = s.drag.handle(signal) { _zone, _at, _source => .None }
 }
 
 priv fn row_turn(mut w: ui.Scene<Msg>, mut app: Row) {

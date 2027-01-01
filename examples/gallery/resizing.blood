@@ -58,6 +58,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.rect("edge", ui.Box { w: .Fixed(2.0), h: .Fill, style: blue })
         v.end(move box)
         v.describe(ui.SELECTABLE, "Resize the sidebar")
+        v.cursor(.ResizeEW)
         dnd.ui.draggable(mut v, s.drag, ()) { signal => .Drag { signal } }
         tiles(mut v, TOTAL - s.width - GRIP, still)
     }

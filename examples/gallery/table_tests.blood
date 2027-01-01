@@ -44,6 +44,17 @@ test "an edge makes one column wider and the next narrower, but neither too narr
     assert t.app.s.table.widths == [340.0, 200.0, 240.0]
 }
 
+test "the pointer shows that an edge changes the widths, also during the drag" {
+    let t = open()
+    let (x, y) = t.middle(gallery.table.grip_id(0))
+    t.send(.Move { x: x - 60.0, y })
+    assert t.w.cursor() == .Default
+    t.send(.Move { x, y })
+    assert t.w.cursor() == .ResizeEW
+    t.hold([(x, y), (x + 300.0, y)])
+    assert t.w.cursor() == .ResizeEW
+}
+
 test "the menus and the keyboard move rows, columns and edges" {
     let t = open()
     t.drag([row_handle(t, 1)])

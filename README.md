@@ -56,7 +56,6 @@ blood run files.main
 - To show the drag, call `dnd.ui.layer` last in a `stack` that fills the window.
 - `sync_window` uses `Runner.take_slot`, which Blood calls internal, and `Scene.eph`, which it doesn't document. A
   Blood update could break either.
-- Call `Controller.handle` from a plain function. Blood 0.0.25 refuses its callback inside an `impl ui.App`.
 
 ## Drop files from Finder
 

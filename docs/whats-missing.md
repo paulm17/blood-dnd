@@ -7,7 +7,7 @@ What Atlassian's [Pragmatic drag and drop](https://github.com/atlassian/pragmati
 
 | Missing | What happens instead |
 |---|---|
-| Grab and resize cursors | The pointer stays an arrow. The example of a delayed grab cursor is left out. |
+| Grab cursors | The pointer stays an arrow, except on edges that resize something. The example of a delayed grab cursor is left out. |
 | Scrolling sideways | Lists only scroll up and down. "Board: long columns" has 3 columns of 30 cards, not 7 of 100. |
 | Dragging out of the window | What you drag is drawn inside the window and can't leave it. |
 | Tilting | In Grid, the target only grows. |
