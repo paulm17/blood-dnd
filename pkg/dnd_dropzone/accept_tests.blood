@@ -1,0 +1,48 @@
+// The cases are from react-dropzone, src/utils/index.spec.ts. Copyright (c) 2018 Param Aggarwal. MIT License: see NOTICE.
+
+namespace dnd.dropzone.accept_tests
+
+priv fn kind(mime: str, endings: [str]) -> dnd.dropzone.Accept { dnd.dropzone.Accept { mime: mime.clone(), endings: [e.clone() for e in endings] } }
+
+priv fn group(label: str, kinds: [dnd.dropzone.Accept]) -> dnd.dropzone.Group { dnd.dropzone.Group { label: label.clone(), kinds: [k.clone() for k in kinds] } }
+
+priv fn file(name: str, mime: str) -> dnd.dropzone.File { dnd.dropzone.File { path: "/$name", relative: "./$name", name: name.clone(), mime: mime.clone() } }
+
+test "MIME types, wildcards and endings are told apart" {
+    for good in ["text/html", "text/*", "image/*", "video/*", "audio/*", "application/*", "image/svg+xml"] { assert dnd.dropzone.is_mime(good) }
+    for bad in ["test/*", "text", "", "*", "/png", "image/"] { assert !dnd.dropzone.is_mime(bad) }
+    for good in ["image/*", "audio/*", "*/*"] { assert dnd.dropzone.is_wildcard(good) }
+    for bad in ["image/png", ".png", ""] { assert !dnd.dropzone.is_wildcard(bad) }
+    for good in [".jpg", "me.jpg", "me.prev.png"] { assert dnd.dropzone.is_ending(good) }
+    for bad in ["", "text", "a.", ".a b"] { assert !dnd.dropzone.is_ending(bad) }
+}
+
+test "a wildcard gives way to its endings, and what isn't valid is left out" {
+    let all = [group("", [kind("image/*", [".png", ".jpg"]), kind("text/*", [".txt", ".pdf"]), kind("audio/*", ["mp3"]), kind("application/pdf", [".pdf"]), kind("*", [".p12"])])]
+    assert dnd.dropzone.tokens(all) == [".png", ".jpg", ".txt", ".pdf", "audio/*", "application/pdf", ".pdf", ".p12"]
+    assert dnd.dropzone.tokens([group("", [kind("image/*", [])])]) == ["image/*"]
+    assert dnd.dropzone.tokens([]).is_empty()
+}
+
+test "groups are merged, with each type once" {
+    let all = [group("A", [kind("image/*", [".png"]), kind("application/pdf", [".pdf"])]), group("B", [kind("image/*", [".png", ".jpg"])])]
+    assert dnd.dropzone.flatten(all) == [kind("image/*", [".png", ".jpg"]), kind("application/pdf", [".pdf"])]
+}
+
+test "each group is a choice, named after its label, endings or types" {
+    let images = [kind("image/jpeg", [".jpg", ".jpeg"]), kind("image/png", [])]
+    let named = dnd.dropzone.choices([group("Images", images), group("", images), group("", [kind("image/jpeg", []), kind("image/png", [])])])
+    assert named.len() == 3 && named[0].label == "Images" && named[0].kinds == images
+    assert named[1].label == ".jpg, .jpeg" && named[2].label == "image/jpeg, image/png"
+    let mixed = dnd.dropzone.choices([group("", [kind("image/*", [".png", ".jpg"]), kind("text/*", [".txt", ".pdf"]), kind("audio/*", ["mp3"]), kind("*", [".p12"])])])
+    assert mixed.len() == 1 && mixed[0].label == ".png, .jpg, .txt, .pdf" && mixed[0].kinds.len() == 2
+    assert dnd.dropzone.choices([group("Bad", [kind("audio/*", ["mp3"]), kind("*", [".p12"])]), group("Empty", [])]).is_empty()
+}
+
+test "a file matches by its type or its ending, in any case" {
+    let pdf = file("hamster.pdf", "application/pdf")
+    assert pdf.is_one_of([]) && pdf.is_one_of([".pdf"]) && pdf.is_one_of([".png", ".pdf"]) && pdf.is_one_of(["application/*"])
+    assert !pdf.is_one_of([".png"]) && !pdf.is_one_of(["image/*", ".gif"])
+    assert file("CAT.PNG", "").is_one_of([".png"]) && file("cat", "Image/PNG").is_one_of(["image/png"])
+    assert !file("unknown.xyz", "").is_one_of(["text/markdown"]) && !file("a", "imagery/png").is_one_of(["image/*"])
+}

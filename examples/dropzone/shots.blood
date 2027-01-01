@@ -1,0 +1,53 @@
+/// Saves pictures of the examples, to check how they look without a window on the screen.
+namespace dropzone.shots
+
+/// `blood run dropzone.shots.main -- FILE.png TITLE [~ | + | ! PATH ...]` draws the example with that title. The
+/// files are held over the window after `~`, held over the zone after `+`, and dropped on it after `!`. The
+/// picture is taken once they are checked. Returns `0` if it was saved.
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, dnd.files.Drops, dnd.files.Desktop, gallery.Pictures, dropzone.Measure } {
+        let args = std.os.args()
+        if args.len() < 2 { return 1 }
+        let s = dropzone.State {}
+        let found = false
+        for c in 0..s.chapters.len() {
+            for e in 0..s.chapters[c].entries.len() {
+                if s.chapters[c].entries[e].title != args[1] || found { continue }
+                dropzone.pick(mut s, dropzone.Row { chapter: c, entry: e })
+                found = true
+            }
+        }
+        if !found { return 1 }
+        let paths: Vec<str> = if args.len() > 3 { args.slice(3, args.len()) } else { [] }
+        let r = ui.app.Runner.open_headless<ui.app.Main, dropzone.Msg>()
+        defer r.close()
+        let turns: u64 = 0
+        let end: u64 = 0
+        while r.next(mut s, { _s, mut sh => sh.window(ui.app.MAIN, "Shots", dropzone.WIDTH, dropzone.HEIGHT) }, { _w, s, mut v => dropzone.draw(s, mut v) }, dropzone.on) {
+            turns += 1
+            if dropzone.sync(mut s, mut r) is .Some(msg) { let _ = r.send(mut s, ui.app.MAIN, move msg, dropzone.on) }
+            r.wake_now()
+            let _ = ui.WindowHost.post_event(r.window_handle(ui.app.MAIN), ui.engine.EV_TICK.to_u64(), 0, 0, 0)
+            if turns == 4 && args.len() > 2 {
+                let zone = s.drag.rect_of(dropzone.zone_id(s.zones.len() - 1)) ?? dnd.Rect.new(0.0, 0.0, 0.0, 0.0)
+                let at = if args[2] == "~" { dnd.Input.at(600.0, 600.0) } else { dnd.Input.at(zone.x + zone.w / 2.0, zone.y + zone.h / 2.0) }
+                s.held = paths.clone()
+                s.held_files = dnd.files.look(paths)
+                let _ = r.send(mut s, ui.app.MAIN, .Drag { signal: dnd.ui.Signal.from_outside(.Hover, paths.len(), at) }, dropzone.on)
+                if args[2] == "!" { let _ = r.send(mut s, ui.app.MAIN, .Drag { signal: dnd.ui.Signal.from_outside(.Release, paths.len(), at) }, dropzone.on) }
+            }
+            if turns < 6 { continue }
+            let busy = false
+            for z in s.zones { if z.is_processing { busy = true } }
+            if busy { continue }
+            if end == 0 { end = std.sys.Clock.now() + 700_000_000 }
+            if std.sys.Clock.now() < end { continue }
+            let .Some(ix) = r.find_slot(ui.app.MAIN) else { return 1 }
+            let .Some(slot) = r.take_slot(ix) else { return 1 }
+            let saved = slot.sh.screenshot(args[0])
+            r.restore_slot(ix, move slot)
+            return if saved { 0 } else { 1 }
+        }
+        1
+    }
+}

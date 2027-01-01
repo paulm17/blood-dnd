@@ -1,0 +1,283 @@
+namespace dropzone
+
+pub const WIDTH: f32 = 1000.0
+pub const HEIGHT: f32 = 800.0
+
+const THUMB: f32 = 100.0
+priv const SIDE: f32 = 220.0
+priv const PAD: f32 = 32.0
+priv const ROWS: u64 = 100
+
+priv fn green() -> ui.Color { ui.Color.from_rgb(0x1F845A, 1.0) }
+
+priv fn words(mut v: ui.View<Msg>, color: ui.Color, size: f32, face: u8) -> ui.StyleId { v.style(ui.Style { color: .Some(color), font: ui.Font.sized(size, face) }) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let page = v.style(ui.Style { bg: .Some(gallery.white()) })
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.row("body", ui.Box { h: .Fill, style: page }) { mut v =>
+            list(mut v, s)
+            let edge = v.style(ui.Style { bg: .Some(gallery.line()) })
+            v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: edge })
+            v.stack("panel", ui.Box { h: .Fill }) { mut v =>
+                panel(mut v, s)
+                if s.entry().page == .Overlay && s.drag.is_dragging() && !s.zones[0].is_drag_active { overlay(mut v) }
+            }
+        }
+    }
+}
+
+priv fn list(mut v: ui.View<Msg>, s: State) {
+    let side = v.style(ui.Style { bg: .Some(gallery.sunken()), pad: ui.Insets { left: 8.0, top: 40.0, right: 8.0, bottom: 8.0 } })
+    let title = v.style(ui.Style { color: .Some(gallery.faint_ink()), font: ui.Font.sized(11.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 1.0 } })
+    v.scroll("list", ui.Box { w: .Fixed(SIDE), h: .Fill, gap: 6.0, style: side }) { mut v =>
+        for c in 0..s.chapters.len() {
+            v.col_ix(c, ui.Box {}) { mut v =>
+                v.text("title", s.chapters[c].title, title)
+                for e in 0..s.chapters[c].entries.len() { row(mut v, s, Row { chapter: c, entry: e }) }
+            }
+        }
+    }
+}
+
+priv fn row(mut v: ui.View<Msg>, s: State, row: Row) {
+    let chosen = row == s.chosen
+    let style = v.style(ui.Style {
+        bg: .Some(if chosen { gallery.selected() } else { ui.Color.clear() }), hover_bg: .Some(if chosen { gallery.selected() } else { gallery.hover() })
+        radius: 4.0, pad: ui.Insets.xy(8.0, 1.5)
+    })
+    let text = words(mut v, if chosen { gallery.brand() } else { gallery.ink() }, 13.0, ui.FACE_REGULAR)
+    let box = v.open_row_ix(row.entry, ui.Box { style, align: .Center })
+    v.text("text", s.chapters[row.chapter].entries[row.entry].title, text)
+    v.end(move box)
+    v.describe(ui.SELECTABLE | if chosen { ui.SELECTED } else { 0 }, "")
+    v.on_click(.Pick { row })
+    v.on_key(.Up, ui.Mods {}, .Arrow { row, down: false })
+    v.on_key(.Down, ui.Mods {}, .Arrow { row, down: true })
+}
+
+/// How wide the example is.
+priv fn width_of(v: ui.View<Msg>) -> f32 { std.num.max(v.vp().w - SIDE - 1.0 - PAD * 2.0, 200.0) }
+
+priv fn panel(mut v: ui.View<Msg>, s: State) {
+    let entry = s.entry()
+    let around = v.style(ui.Style { pad: ui.Insets { left: PAD, top: 44.0, right: PAD, bottom: 24.0 } })
+    let heading = words(mut v, gallery.ink(), 22.0, ui.FACE_MEDIUM)
+    let about = words(mut v, gallery.faint_ink(), 13.0, ui.FACE_REGULAR)
+    let code = v.style(ui.Style { color: .Some(gallery.ink()), bg: .Some(gallery.sunken()), radius: 4.0, pad: ui.Insets.xy(8.0, 4.0), font: ui.Font.sized(12.0, ui.FACE_MONO) })
+    v.scroll("front", ui.Box { h: .Fill, gap: 8.0, style: around }) { mut v =>
+        v.text("title", entry.title, heading)
+        v.text_box("about", entry.about, .Fill, .Hug, about)
+        v.row("code", ui.Box { w: .Hug, style: code }) { mut v => v.text("text", entry.code, code_ink(mut v)) }
+        v.spacer("space", .Fill, .Fixed(8.0))
+        v.col("example", ui.Box { gap: 16.0 }) { mut v => example(mut v, s) }
+    }
+}
+
+priv fn code_ink(mut v: ui.View<Msg>) -> ui.StyleId { words(mut v, gallery.ink(), 12.0, ui.FACE_MONO) }
+
+priv fn example(mut v: ui.View<Msg>, s: State) {
+    let page = s.entry().page
+    zone(mut v, s, 0, width_of(v))
+    if !s.problem.is_empty() { banner(mut v, "problem", s.problem, gallery.danger()) }
+    if page == .Form { form(mut v, s) }
+    if page == .Previews { thumbs(mut v, s) }
+    if page == .During && !s.zones[0].drag_rejected.is_empty() { rejected(mut v, "held", "Would be rejected", s.zones[0].drag_rejected, .None) }
+    for i in 0..s.zones.len() {
+        v.col_at("files", i, ui.Box { gap: 12.0 }) { mut v =>
+            let z = s.zones[i]
+            let title = if s.zones.len() < 2 { "Accepted files" } else if i == 0 { "Files of the outer zone" } else { "Files of the inner zone" }
+            accepted(mut v, title, z, i, page == .Removable)
+            if !z.rejected.is_empty() { rejected(mut v, "rejected", "Rejected files", z.rejected, if page == .Removable { .Some(i) } else { .None }) }
+            if page == .Removable && !(z.accepted.is_empty() && z.rejected.is_empty()) { button(mut v, "clear", "Clear files", .Clear { zone: i }) }
+        }
+    }
+    if !s.log.is_empty() {
+        v.col("log", ui.Box { gap: 4.0 }) { mut v =>
+            v.text("title", "Events", words(mut v, gallery.ink(), 14.0, ui.FACE_MEDIUM))
+            let text = words(mut v, gallery.faint_ink(), 12.0, ui.FACE_REGULAR)
+            for i in 0..s.log.len() { v.row_ix(i, ui.Box {}) { mut v => v.text("text", s.log[i], text) } }
+        }
+    }
+}
+
+/// The color that says what a zone is doing.
+priv fn color_of(z: dnd.dropzone.Dropzone) -> ui.Color {
+    match z.verdict {
+        .Accept => green()
+        .Reject => gallery.danger()
+        .Unknown => gallery.brand()
+        .Nothing => if z.is_focused || z.is_dialog_open { gallery.brand() } else { ui.Color.from_rgb(0xB3B9C4, 1.0) }
+    }
+}
+
+priv fn zone(mut v: ui.View<Msg>, s: State, index: u64, width: f32) {
+    let z = s.zones[index]
+    let page = s.entry().page
+    let has_inner = index + 1 < s.zones.len()
+    let height: f32 = if has_inner { 190.0 } else if page == .Button || page == .Form { 130.0 } else { 104.0 }
+    let color = color_of(z)
+    let tint = if z.is_drag_active || (page == .Styling && z.is_focused) { ui.Color.mix_srgb(gallery.white(), color, 0.1) } else { gallery.sunken() }
+    let style = v.style(ui.Style { bg: .Some(tint), radius: 4.0, opacity: if z.options.disabled { 0.6 } else { 1.0 } })
+    let box = v.open_stack(if index == 0 { "zone" } else { "inner" }, ui.Box { w: .Fixed(width), h: .Fixed(height), style })
+    v.canvas_static("dashes", ui.Size { w: width, h: height }) { mut c =>
+        let look = ui.canvas.StrokeStyle { ink: color, width: 2.0, dash_period: 8.0, dash_duty: 0.6, caps: ui.CAP_DASH }
+        let (l, t, r, b): (f32, f32, f32, f32) = (1.0, 1.0, width - 1.0, height - 1.0)
+        c.line(ui.canvas.Pt { x: l, y: t }, ui.canvas.Pt { x: r, y: t }, look)
+        c.line(ui.canvas.Pt { x: r, y: t }, ui.canvas.Pt { x: r, y: b }, look)
+        c.line(ui.canvas.Pt { x: r, y: b }, ui.canvas.Pt { x: l, y: b }, look)
+        c.line(ui.canvas.Pt { x: l, y: b }, ui.canvas.Pt { x: l, y: t }, look)
+    }
+    v.col("words", ui.Box { h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+        let active = z.is_drag_active || z.is_processing
+        let text = words(mut v, if z.is_processing { gallery.brand() } else if active { color } else { gallery.faint_ink() }, 14.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+        v.row("line", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            if z.is_processing { ui.kit.spinner(mut v, "spinner", 16.0, gallery.brand()) }
+            v.text("text", text_of(s, index), text)
+        }
+        let hint = s.entry().hint
+        if !hint.is_empty() && !has_inner { v.text("hint", hint, words(mut v, gallery.faint_ink(), 12.0, ui.FACE_REGULAR)) }
+        if page == .Button || page == .Form { button(mut v, "open", "Open file dialog", .Open { zone: index }) }
+        if has_inner { zone(mut v, s, index + 1, width - 80.0) }
+    }
+    v.end(move box)
+    v.describe(if z.options.disabled { ui.DISABLED } else { 0 }, "File upload")
+    listen(mut v, z, index)
+}
+
+/// Clicks, keys and the focus of the zone that was just closed.
+priv fn listen(mut v: ui.View<Msg>, z: dnd.dropzone.Dropzone, zone: u64) {
+    let (clicks, keys, pastes) = (z.takes_clicks(), z.takes_keys(), z.takes_pastes())
+    if !clicks && !keys { return }
+    v.on_input { move ev =>
+        let inside = ev.x >= 0.0 && ev.y >= 0.0 && ev.x < ev.rect.w && ev.y < ev.rect.h
+        match ev.kind {
+            // This also gives it the focus.
+            .Down { button: .Left, .. } => .Take
+            .Up { button: .Left } if clicks && inside => .Send(.Open { zone })
+            .Key { key: .Enter, repeat: false } if keys => .Send(.Open { zone })
+            .Key { key: .Space, repeat: false } if keys => .Send(.Open { zone })
+            .Key { key: .Char(c), repeat: false } if pastes && c == 'v' && ev.mods == ui.Mods { cmd: true } => .Send(.Paste { zone })
+            .Focus => .Send(.Focus { zone, on: true })
+            .Blur => .Send(.Focus { zone, on: false })
+            _ => .Pass
+        }
+    }
+}
+
+priv fn text_of(s: State, index: u64) -> str {
+    let z = s.zones[index]
+    let page = s.entry().page
+    if z.is_processing { return if z.options.own_checks { "Checking…" } else { "Reading…" } }
+    if z.is_dialog_open { return "Choosing files…" }
+    match z.verdict {
+        .Accept => return if page == .Overlay { "Drop to upload these files" } else { "All files will be accepted" }
+        .Reject => return "Some files will be rejected"
+        .Unknown => return "Drop to find out"
+        .Nothing => {}
+    }
+    if page == .Overlay && s.drag.is_dragging() { return "Files are over the window" }
+    if s.zones.len() > 1 { return if index == 0 { "Outer zone" } else { "Inner zone" } }
+    match page {
+        .Disabled => "This zone is disabled"
+        .NoDrag => "Click to choose files. Dragging is off"
+        .NoClick => "Drag files here, or press Space. Clicks are off"
+        .NoKeyboard => "Drag files here, or click to choose them. The keyboard is off"
+        .Button | .Form => "Drag files here"
+        .Folder => "Drag a folder here, or click to choose one"
+        .Paste => if z.is_focused { "Now press Command and V" } else { "Click here, and then paste files" }
+        _ => "Drag files here, or click to choose them"
+    }
+}
+
+priv fn button(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let style = v.style(ui.Style {
+        bg: .Some(gallery.white()), hover_bg: .Some(gallery.hover()), color: .Some(gallery.ink()), border: .Some(gallery.line()), border_w: 1.0
+        font: ui.Font.sized(13.0, ui.FACE_MEDIUM), radius: 4.0, pad: ui.Insets.xy(12.0, 5.0)
+    })
+    v.button_box(key, label, .Hug, .Fixed(28.0), style, move msg)
+}
+
+priv fn banner(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.mix_srgb(gallery.white(), color, 0.1)), radius: 4.0, pad: ui.Insets.xy(12.0, 8.0) })
+    v.row(key, ui.Box { style }) { mut v => v.text_box("text", text, .Fill, .Hug, words(mut v, color, 13.0, ui.FACE_MEDIUM)) }
+    v.describe_live_polite()
+}
+
+priv fn accepted(mut v: ui.View<Msg>, title: str, z: dnd.dropzone.Dropzone, zone: u64, removable: bool) {
+    v.col("accepted", ui.Box { gap: 4.0 }) { mut v =>
+        v.text("title", "$title (${z.accepted.len()})", words(mut v, gallery.ink(), 14.0, ui.FACE_MEDIUM))
+        for i in 0..std.num.min(z.accepted.len(), ROWS) {
+            v.row_ix(i, ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                v.text("text", line_of(z.accepted[i]), words(mut v, gallery.ink(), 13.0, ui.FACE_REGULAR))
+                if removable { button(mut v, "remove", "Remove", .Remove { zone, index: i, rejected: false }) }
+            }
+        }
+        more(mut v, z.accepted.len())
+    }
+}
+
+/// `removable` is the zone that files can be removed from.
+priv fn rejected(mut v: ui.View<Msg>, key: str, title: str, all: [dnd.dropzone.Rejection], removable: Option<u64>) {
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        v.text("title", "$title (${all.len()})", words(mut v, gallery.ink(), 14.0, ui.FACE_MEDIUM))
+        for i in 0..std.num.min(all.len(), ROWS) {
+            v.col_ix(i, ui.Box { gap: 1.0 }) { mut v =>
+                v.row("file", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                    v.text("text", line_of(all[i].file), words(mut v, gallery.ink(), 13.0, ui.FACE_REGULAR))
+                    if removable is .Some(zone) { button(mut v, "remove", "Remove", .Remove { zone, index: i, rejected: true }) }
+                }
+                for e in 0..all[i].errors.len() {
+                    v.row_ix(e, ui.Box {}) { mut v => v.text("text", "•  ${all[i].errors[e].message}", words(mut v, gallery.danger(), 12.0, ui.FACE_REGULAR)) }
+                }
+            }
+        }
+        more(mut v, all.len())
+    }
+}
+
+priv fn line_of(f: dnd.dropzone.File) -> str {
+    let size = if f.is_folder { "folder" } else { "${f.bytes} ${if f.bytes == 1 { "byte" } else { "bytes" }}" }
+    if f.note.is_empty() { "${f.relative} - $size" } else { "${f.name} - from ${f.note}" }
+}
+
+priv fn more(mut v: ui.View<Msg>, count: u64) {
+    if count > ROWS { v.text("more", "and ${count - ROWS} more", words(mut v, gallery.faint_ink(), 13.0, ui.FACE_REGULAR)) }
+}
+
+priv fn form(mut v: ui.View<Msg>, s: State) {
+    v.row("form", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        button(mut v, "submit", "Submit", .Submit)
+        if !s.sent.is_empty() {
+            let color = if s.zones[0].accepted.is_empty() { gallery.danger() } else { green() }
+            v.text("sent", s.sent, words(mut v, color, 13.0, ui.FACE_MEDIUM))
+        }
+    }
+}
+
+priv fn thumbs(mut v: ui.View<Msg>, s: State) {
+    let columns = std.num.max((width_of(v) / (THUMB + 18.0)).to_u64(), 1)
+    let frame = v.style(ui.Style { border: .Some(gallery.line()), border_w: 1.0, radius: 2.0, pad: ui.Insets.all(4.0) })
+    v.col("thumbs", ui.Box { gap: 8.0 }) { mut v =>
+        for r in 0..(s.thumbs.len() + columns - 1) / columns {
+            v.row_ix(r, ui.Box { gap: 8.0 }) { mut v =>
+                for i in r * columns..std.num.min((r + 1) * columns, s.thumbs.len()) {
+                    v.row_ix(i, ui.Box { w: .Hug, style: frame }) { mut v =>
+                        v.image("image", ui.Size { w: THUMB, h: THUMB }, s.thumbs[i].image)
+                        v.describe_image(s.thumbs[i].name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Covers the example while files are somewhere else over the window.
+priv fn overlay(mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style {
+        overlay: true, blocks_input: false, bg: .Some(ui.Color.with_alpha(gallery.brand(), 0.12)), border: .Some(gallery.brand()), border_w: 2.0, radius: 8.0
+    })
+    v.col("overlay", ui.Box { h: .Fill, align: .Center, justify: .End, style, pad: ui.Insets.all(40.0) }) { mut v =>
+        v.text("text", "Drop files on the zone", words(mut v, gallery.brand(), 18.0, ui.FACE_MEDIUM))
+    }
+}

@@ -1,0 +1,21 @@
+/// react-dropzone's examples in one window, from simple to complex.
+Package {
+    name: "dropzone"
+    version: "0.1.0"
+    entry: "dropzone.main"
+    deps: [
+        Dep { name: "dnd" }
+        Dep { name: "dnd.ui", allow_ffi: true }
+        Dep { name: "dnd.dropzone" }
+        Dep { name: "dnd.files", allow_ffi: true }
+        Dep { name: "gallery", allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["blood_dropzone_*"]
+        macos: Link { c_sources: ["mac/measure.m"], c_flags: ["-fobjc-arc"], frameworks: ["Foundation", "ImageIO"] }
+        linux: Link { c_sources: ["other/measure.c"] }
+        windows: Link { c_sources: ["other/measure.c"] }
+    }
+}

@@ -1,0 +1,135 @@
+// Derived from react-dropzone, src/utils/index.ts, and attr-accept, src/index.ts.
+// Copyright (c) 2018 Param Aggarwal, and (c) 2015 Andrey Okonetchnikov. MIT License: see NOTICE.
+// Modified: translated from TypeScript to Blood. What a file may be is always a list of groups, and
+// types that aren't valid are left out without a warning.
+
+/// A place to drop, choose or paste files: which files it takes, and what has happened in it.
+namespace dnd.dropzone
+
+/// A file, or a folder that is still being dragged.
+@derive(Eq)
+pub struct File {
+    /// Where it is on the disk.
+    pub path: str
+    /// `./name`, or for a file in a folder that was dropped, `/folder/name`.
+    pub relative: str
+    pub name: str
+    pub bytes: u64 = 0
+    /// Such as `image/png`. Empty if it isn't known.
+    pub mime: str = ""
+    /// What is in it isn't known until it is dropped.
+    pub is_folder: bool = false
+    /// For what an app adds when it reads files in its own way.
+    pub note: str = ""
+}
+
+/// A kind of file: a MIME type such as `image/png` or `image/*`, and name endings such as `.png`.
+///
+/// If a type that ends in `/*` has endings, only those endings are taken.
+@derive(Eq)
+pub struct Accept {
+    pub mime: str
+    pub endings: Vec<str> = []
+}
+
+/// Kinds of files that are one choice in the window for choosing files.
+@derive(Eq)
+pub struct Group {
+    /// If it is empty, the endings are shown.
+    pub label: str = ""
+    pub kinds: Vec<Accept>
+}
+
+priv const FAMILIES: [str; 5] = ["audio/*", "video/*", "image/*", "text/*", "application/*"]
+
+pub fn is_mime(text: str) -> bool {
+    for family in FAMILIES { if text == family { return true } }
+    // A name, a slash, and something after it that isn't a star.
+    let parts = text.split("/")
+    if parts.len() < 2 || parts[0].is_empty() || parts[1].is_empty() { return false }
+    let first = parts[1].byte(0)
+    is_word(parts[0].byte(parts[0].len() - 1)) && (is_word(first) || first == '-' || first == '+' || first == '.')
+}
+
+pub fn is_wildcard(text: str) -> bool { text.ends_with("/*") }
+
+/// Whether it ends in a dot and letters or digits, as `.png` and `a.png` do.
+pub fn is_ending(text: str) -> bool {
+    let parts = text.split(".")
+    if parts.len() < 2 { return false }
+    let last = parts[parts.len() - 1].clone()
+    if last.is_empty() { return false }
+    for i in 0..last.len() { if !is_word(last.byte(i)) { return false } }
+    true
+}
+
+priv fn is_word(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' }
+
+/// All kinds in all groups, each type once.
+pub fn flatten(groups: [Group]) -> Vec<Accept> {
+    let out: Vec<Accept> = []
+    for group in groups {
+        for kind in group.kinds {
+            let at = out.len()
+            for i in 0..out.len() { if out[i].mime == kind.mime { at = i } }
+            if at == out.len() { out.push(Accept { mime: kind.mime.clone() }) }
+            for ending in kind.endings { if !out[at].endings.contains(ending) { out[at].endings.push(ending.clone()) } }
+        }
+    }
+    out
+}
+
+/// What a file has to match one of. Empty if anything goes.
+pub fn tokens(groups: [Group]) -> Vec<str> {
+    let out: Vec<str> = []
+    for kind in flatten(groups) {
+        let has_ending = false
+        for ending in kind.endings { if is_ending(ending) { has_ending = true } }
+        if is_mime(kind.mime) && !(is_wildcard(kind.mime) && has_ending) { out.push(kind.mime.clone()) }
+        for ending in kind.endings { if is_ending(ending) { out.push(ending.clone()) } }
+    }
+    out
+}
+
+/// The choices for the window for choosing files. Those with nothing valid in them are left out.
+pub fn choices(groups: [Group]) -> Vec<Group> {
+    let out: Vec<Group> = []
+    for group in groups {
+        let kinds: Vec<Accept> = []
+        let endings: Vec<str> = []
+        let mimes: Vec<str> = []
+        for kind in group.kinds {
+            let valid = is_mime(kind.mime)
+            for ending in kind.endings { if !is_ending(ending) { valid = false } }
+            if !valid { continue }
+            for ending in kind.endings { if !endings.contains(ending) { endings.push(ending.clone()) } }
+            mimes.push(kind.mime.clone())
+            kinds.push(kind.clone())
+        }
+        if kinds.is_empty() { continue }
+        let label = if !group.label.is_empty() { group.label.clone() } else if !endings.is_empty() { std.text.join(endings, ", ") } else { std.text.join(mimes, ", ") }
+        out.push(Group { label, kinds: move kinds })
+    }
+    out
+}
+
+/// Whether a file is one of the kinds in `tokens`.
+pub fn File.is_one_of(f: File, wanted: [str]) -> bool {
+    if wanted.is_empty() { return true }
+    let (name, mime) = (lower(f.name), lower(f.mime))
+    for token in wanted {
+        let want = lower(token.trim())
+        if want.starts_with(".") {
+            if name.ends_with(want) { return true }
+        } else if is_wildcard(want) {
+            if mime.starts_with(want[0..want.len() - 1]) { return true }
+        } else if mime == want { return true }
+    }
+    false
+}
+
+priv fn lower(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    for i in 0..bytes.len() { if bytes[i] >= 'A' && bytes[i] <= 'Z' { bytes[i] += 32 } }
+    std.text.from_utf8(bytes) ?? text.clone()
+}

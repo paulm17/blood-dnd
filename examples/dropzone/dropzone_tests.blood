@@ -1,0 +1,261 @@
+namespace dropzone.dropzone_tests
+
+priv struct App { s: dropzone.State = dropzone.State {} }
+
+impl ui.App<dropzone.Msg> for App {
+    fn draw(a: App, mut v: ui.View<dropzone.Msg>) { dropzone.draw(a.s, mut v) }
+    fn on(mut a: App, msg: dropzone.Msg, mut c: ui.Cmds<dropzone.Msg>) { dropzone.on(mut a.s, msg, mut c) }
+}
+
+priv struct Bench {
+    a: App
+    w: ui.Scene<dropzone.Msg>
+}
+
+priv fn open(page: dropzone.Page) -> Bench {
+    let b = Bench { a: App {}, w: ui.Scene.open<dropzone.Msg>(4096, dropzone.WIDTH, dropzone.HEIGHT) }
+    for c in 0..b.a.s.chapters.len() {
+        for e in 0..b.a.s.chapters[c].entries.len() { if b.a.s.chapters[c].entries[e].page == page { dropzone.pick(mut b.a.s, dropzone.Row { chapter: c, entry: e }) } }
+    }
+    turn(mut b)
+    b
+}
+
+priv fn turn(mut b: Bench) {
+    b.w.invalidate()
+    for _ in 0..3 {
+        let shell = ui.FakeShell {}
+        let _ = b.w.step(b.a, mut shell, ui.OutlineText {})
+    }
+    let _ = b.a.s.drag.sync(b.w, dropzone.zones(b.a.s))
+}
+
+priv fn send(mut b: Bench, what: ui.Input) { b.w.input(mut b.a, what); turn(mut b) }
+
+priv fn middle(b: Bench, id: ui.Id) -> (f32, f32) {
+    let .Some(r) = b.w.rect_of(id) else { return (0.0, 0.0) }
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+priv fn click(mut b: Bench, id: ui.Id) {
+    let (x, y) = middle(b, id)
+    send(mut b, .Move { x, y })
+    send(mut b, .Down { x, y })
+    send(mut b, .Up { x, y })
+}
+
+priv fn press(mut b: Bench, key: ui.KeyIn) { send(mut b, .Key { key, mods: ui.Mods {} }) }
+
+priv fn file(name: str, bytes: u64) -> dnd.dropzone.File { dnd.dropzone.File { path: "/box/$name", relative: "./$name", name: name.clone(), bytes } }
+
+priv fn picture(name: str) -> dnd.dropzone.File { dnd.dropzone.File { mime: "image/png", ..file(name, 1) } }
+
+/// Files over a point, as they come from Finder.
+priv fn drag(mut b: Bench, gesture: dnd.ui.Gesture, files: [dnd.dropzone.File], at: (f32, f32)) {
+    b.a.s.held = [f.path.clone() for f in files]
+    b.a.s.held_files = [f.clone() for f in files]
+    let cmds = ui.Cmds.new<dropzone.Msg>()
+    dropzone.on(mut b.a.s, .Drag { signal: dnd.ui.Signal.from_outside<u64>(gesture, files.len(), dnd.Input.at(at.0, at.1)) }, mut cmds)
+    turn(mut b)
+}
+
+priv fn did_open(b: Bench) -> bool { b.a.s.zones[0].is_dialog_open }
+
+test "every example opens from the list, with its zone in sight" {
+    let b = open(.Basic)
+    let count: u64 = 0
+    for c in 0..b.a.s.chapters.len() {
+        for e in 0..b.a.s.chapters[c].entries.len() {
+            let row = dropzone.Row { chapter: c, entry: e }
+            dropzone.pick(mut b.a.s, row)
+            turn(mut b)
+            let entry = b.a.s.entry()
+            assert !entry.title.is_empty() && !entry.about.is_empty() && !entry.code.is_empty()
+            assert b.w.rect_of(dropzone.row_id(row)).is_some()
+            for i in 0..b.a.s.zones.len() {
+                let .Some(r) = b.w.rect_of(dropzone.zone_id(i)) else { assert false; return }
+                assert r.w > 300.0 && r.h > 90.0 && r.y + r.h < dropzone.HEIGHT
+            }
+            count += 1
+        }
+    }
+    assert count == 29
+}
+
+test "a click, Space and Enter ask for files, unless they are turned off" {
+    let cases: [(dropzone.Page, bool, bool); 6] = [(.Basic, true, true), (.Disabled, false, false), (.NoClick, false, true), (.NoKeyboard, true, false), (.Button, false, false), (.NoDrag, true, true)]
+    for (page, clicks, keys) in cases {
+        let b = open(page)
+        // Not in the middle, where a button may be.
+        let .Some(r) = b.w.rect_of(dropzone.zone_id(0)) else { assert false; return }
+        for what in [ui.Input.Move { x: r.x + 9.0, y: r.y + 9.0 }, .Down { x: r.x + 9.0, y: r.y + 9.0 }, .Up { x: r.x + 9.0, y: r.y + 9.0 }] { send(mut b, what) }
+        assert did_open(b) == clicks
+        for key in [ui.KeyIn.Space, .Enter] {
+            let _ = b.a.s.zones[0].cancel_dialog()
+            press(mut b, key)
+            assert did_open(b) == keys
+        }
+        assert b.a.s.zones[0].is_focused == keys
+    }
+}
+
+test "a press that is let go outside the zone doesn't ask for files" {
+    let b = open(.Basic)
+    let (x, y) = middle(b, dropzone.zone_id(0))
+    for what in [ui.Input.Move { x, y }, .Down { x, y }, .Move { x, y: y + 300.0 }, .Up { x, y: y + 300.0 }] { send(mut b, what) }
+    assert !did_open(b) && b.a.s.zones[0].is_focused
+}
+
+test "the button asks for files once, and the events are listed" {
+    let b = open(.Button)
+    click(mut b, dropzone.zone_id(0).child("words").child("open"))
+    assert did_open(b) && b.a.s.log == ["dialog opened"]
+}
+
+test "Command and V paste into a zone with the focus" {
+    for page in [dropzone.Page.Paste, .NoPaste] {
+        let b = open(page)
+        let paste = ui.Input.Key { key: .Char { ch: 118 }, mods: ui.Mods { cmd: true } }
+        send(mut b, paste)
+        assert !b.a.s.pasting.is_some()
+        send(mut b, .Focus { id: dropzone.zone_id(0) })
+        send(mut b, paste)
+        assert b.a.s.pasting.is_some() == (page == .Paste)
+    }
+}
+
+test "a zone shows what would happen to the files over it" {
+    let cases: [(dropzone.Page, str, dnd.dropzone.Verdict); 5] = [
+        (.During, "a.png", .Accept), (.During, "a.jpg", .Reject), (.Validator, "a.png", .Unknown), (.Disabled, "a.png", .Nothing), (.NoDrag, "a.png", .Nothing),
+    ]
+    for (page, name, verdict) in cases {
+        let b = open(page)
+        let at = middle(b, dropzone.zone_id(0))
+        drag(mut b, .Hover, [file(name, 1)], at)
+        assert b.a.s.zones[0].verdict == verdict && b.a.s.drag.has_target() == (verdict != .Nothing)
+        drag(mut b, .Hover, [file(name, 1)], (600.0, 740.0))
+        assert b.a.s.drag.is_dragging() && !b.a.s.zones[0].is_drag_active
+        drag(mut b, .Cancel, [], at)
+        assert !b.a.s.drag.is_dragging() && b.a.s.held.is_empty()
+    }
+}
+
+test "the overlay is there while files are over the window and not over the zone" {
+    let b = open(.Overlay)
+    let overlay = ui.Id.root().child("window").child("body").child("panel").child("overlay")
+    drag(mut b, .Hover, [file("a.png", 1)], (600.0, 740.0))
+    assert b.w.rect_of(overlay).is_some()
+    drag(mut b, .Hover, [file("a.png", 1)], middle(b, dropzone.zone_id(0)))
+    assert b.w.rect_of(overlay).is_none()
+    drag(mut b, .Cancel, [], (0.0, 0.0))
+    assert b.w.rect_of(overlay).is_none()
+}
+
+test "what is over the inner zone is also over the outer one, unless it keeps it" {
+    for page in [dropzone.Page.Nested, .Inner] {
+        let b = open(page)
+        drag(mut b, .Hover, [file("a", 1)], middle(b, dropzone.zone_id(1)))
+        assert b.a.s.zones[1].is_drag_active && b.a.s.zones[0].is_drag_active == (page == .Nested)
+        drag(mut b, .Hover, [file("a", 1)], (middle(b, dropzone.zone_id(0)).0, middle(b, dropzone.zone_id(0)).1 - 90.0))
+        assert !b.a.s.zones[1].is_drag_active && b.a.s.zones[0].is_drag_active
+    }
+}
+
+/// Real files: a picture's name, a long name and a folder.
+priv fn with_files(body: (str) -> ()) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("dropzone")?
+    let at = dir.path()
+    defer std.r#test.TempDir.close_quiet(move dir)
+    std.sys.Fs.make_dir_all("$at/box/deep")?
+    for name in ["a.png", "b.txt", "box/c.png", "box/deep/d.txt", "a name that is far too long.txt"] { std.sys.write_text("$at/$name", name)? }
+    body(at)
+}
+
+priv fn drop(mut b: Bench, zone: u64, paths: [str]) needs { std.sys.Fs, dnd.files.Desktop, dropzone.Measure } {
+    let at = middle(b, dropzone.zone_id(zone))
+    drag(mut b, .Hover, [file("x", 1)], at)
+    b.a.s.held = [p.clone() for p in paths]
+    let cmds = ui.Cmds.new<dropzone.Msg>()
+    dropzone.on(mut b.a.s, .Drag { signal: dnd.ui.Signal.from_outside<u64>(.Release, paths.len(), dnd.Input.at(at.0, at.1)) }, mut cmds)
+    while dropzone.work_on_files(mut b.a.s) == .Changed {}
+    turn(mut b)
+}
+
+priv fn result(b: Bench, zone: u64) -> str {
+    let z = b.a.s.zones[zone]
+    "${std.text.join([f.relative.clone() for f in z.accepted], " ")} | ${std.text.join([r.errors[0].message.clone() for r in z.rejected], ", ")}"
+}
+
+test "dropped files are read, checked and listed" {
+    provide { std.sys.Host, dnd.files.Desktop, dropzone.Measure } {
+        with_files { at =>
+            let b = open(.Basic)
+            drop(mut b, 0, ["$at/b.txt", "$at/box"])
+            assert result(b, 0) == "./b.txt /box/c.png /box/deep/d.txt | " && b.a.s.log == ["dropped (3 accepted, 0 rejected)", "accepted"]
+            drop(mut b, 0, ["$at/gone"])
+            assert b.a.s.problem == "$at/gone couldn't be read." && !b.a.s.zones[0].is_processing
+            b = open(.Validator)
+            drop(mut b, 0, ["$at/a.png", "$at/a name that is far too long.txt"])
+            assert result(b, 0) == "./a.png | Name is larger than 20 characters"
+            b = open(.French)
+            drop(mut b, 0, ["$at/a.png", "$at/b.txt", "$at/box"])
+            assert result(b, 0) == "./a.png ./b.txt | Trop de fichiers, Trop de fichiers"
+            b = open(.Plugin)
+            drop(mut b, 0, ["$at/box/c.png"])
+            assert b.a.s.zones[0].accepted[0].note == "box"
+            b = open(.Nested)
+            drop(mut b, 1, ["$at/b.txt"])
+            assert result(b, 0) == "./b.txt | " && result(b, 1) == "./b.txt | " && b.a.s.log[0].starts_with("Inner: ") && b.a.s.log[2].starts_with("Outer: ")
+            b = open(.Inner)
+            drop(mut b, 1, ["$at/b.txt"])
+            assert result(b, 0) == " | " && result(b, 1) == "./b.txt | "
+        }?
+    }
+}
+
+test "files are removed with their buttons, and a form needs one" {
+    provide { std.sys.Host, dnd.files.Desktop, dropzone.Measure } {
+        with_files { at =>
+            let b = open(.Removable)
+            drop(mut b, 0, ["$at/a.png", "$at/b.txt"])
+            let files = dropzone.EXAMPLE.child("files").index(0)
+            click(mut b, files.child("accepted").index(0).child("remove"))
+            assert result(b, 0) == "./b.txt | "
+            let form = open(.Form)
+            click(mut form, dropzone.EXAMPLE.child("form").child("submit"))
+            assert form.a.s.sent == "Please choose a file first."
+            drop(mut form, 0, ["$at/b.txt"])
+            click(mut form, dropzone.EXAMPLE.child("form").child("submit"))
+            assert form.a.s.sent == "Sent b.txt."
+        }?
+    }
+}
+
+test "a slow check ends with what it found, or fails" {
+    let b = open(.Slow)
+    let run = b.a.s.zones[0].begin(.Drop) ?? 0
+    dropzone.end_check(mut b.a.s, run, [picture("wide.png"), picture("thin.png")], [0, 1], [900, 100])
+    assert result(b, 0) == "./wide.png | Image must be at least 250px wide"
+    run = b.a.s.zones[0].begin(.Drop) ?? 0
+    dropzone.end_check(mut b.a.s, run, [picture("wide.png"), picture("words.txt")], [0, 1], [900, 0])
+    assert b.a.s.problem == "words.txt isn't a picture, so it couldn't be checked." && b.a.s.zones[0].accepted.is_empty() && !b.a.s.zones[0].is_processing
+}
+
+test "the arrow keys walk the list of examples" {
+    let b = open(.Removable)
+    send(mut b, .Focus { id: dropzone.row_id(b.a.s.chosen) })
+    press(mut b, .Down)
+    assert b.a.s.chosen == dropzone.Row { chapter: 1 } && b.a.s.entry().page == .AutoFocus
+    press(mut b, .Up)
+    press(mut b, .Up)
+    assert b.a.s.entry().page == .Disabled
+}
+
+test "the arrow keys reach the last example, and the whole list is in sight" {
+    let b = open(.Basic)
+    send(mut b, .Focus { id: dropzone.row_id(b.a.s.chosen) })
+    for _ in 0..28 { press(mut b, .Down) }
+    assert b.a.s.chosen.chapter == b.a.s.chapters.len() - 1
+    let .Some(r) = b.w.rect_of(dropzone.row_id(b.a.s.chosen)) else { assert false; return }
+    assert r.y > 0.0 && r.y + r.h <= dropzone.HEIGHT
+}

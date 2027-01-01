@@ -7,7 +7,10 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 
 - `pkg/dnd`: the logic, with no UI dependency
 - `pkg/dnd_ui` (`dnd.ui`): connects it to Blood's `ui` package
-- `pkg/dnd_files` (`dnd.files`): drops files from Finder (macOS only)
+- `pkg/dnd_dropzone` (`dnd.dropzone`): which files a zone takes and what happens in it, based on
+  [react-dropzone](https://github.com/react-dropzone/react-dropzone), with no UI dependency
+- `pkg/dnd_files` (`dnd.files`): drops files from Finder, asks for files, and pastes them (macOS only)
+- `examples/dropzone`: [react-dropzone's examples](examples/dropzone/README.md), from simple to complex
 - `examples/files`: two places to drop files
 - `examples/board`: cards that are dragged between two columns, which scroll
 - `examples/gallery`: [Atlassian's own examples](examples/gallery/README.md), in one window with a tree to pick from
@@ -16,11 +19,13 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 - `examples/tree`: a tree whose items are dragged into each other
 
 [What's missing](docs/whats-missing.md) lists what Atlassian's library and examples have and this doesn't.
+[The dropzone and react-dropzone](docs/dropzone.md) lists differences from react-dropzone and known limits.
 
 ## Try it
 
 ```sh
 blood run gallery.main
+blood run dropzone.main
 blood run board.main
 blood run sortable.main
 blood run tree.main
@@ -58,6 +63,20 @@ Provide `dnd.files.Drops` in `main`, and send on what `dnd.files.next` returns a
 `examples/files` does. Files then go through the same zones and events as anything else. It relies on private parts of
 Blood, so try a real drop after each Blood update. It works for apps with one window, and not for text or links.
 
+## Make a dropzone
+
+`dnd.dropzone.Dropzone` keeps the state of one zone: whether files over it would be taken, which files it has, and why
+others were rejected. `examples/dropzone/dropzone.blood` shows all of this:
+
+1. Make one with `Dropzone.new(Options { .. })`, and give it a `dnd.ui.Zone` too. Offer a drop if `takes_drops` says so.
+2. Call `drag_over` with `dnd.files.look(paths)` when files come over it, and `drag_leave` when they go.
+3. When files come, call `begin`. Read the paths with `dnd.files.Reader`, and pass the files and what your own checks found
+   to `finish`. This can take as many turns as it needs.
+4. To ask for files, call `open_dialog`, then `dnd.files.choose`, and then `begin` or `cancel_dialog`. For Command and V,
+   call `dnd.files.paste`.
+
+`dnd.files.choose` holds up the app until the person has chosen.
+
 ## Develop
 
 ```sh
@@ -66,4 +85,4 @@ blood check && blood lint && blood test
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE), and [NOTICE](NOTICE) for what comes from Atlassian and others.
+Apache-2.0. See [LICENSE](LICENSE), and [NOTICE](NOTICE) for what comes from Atlassian, react-dropzone and others.

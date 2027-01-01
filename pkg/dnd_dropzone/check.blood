@@ -1,0 +1,145 @@
+// Derived from react-dropzone, src/utils/index.ts and src/index.tsx.
+// Copyright (c) 2018 Param Aggarwal. MIT License: see NOTICE.
+// Modified: translated from TypeScript to Blood. Names and sizes are known during a drag, so they are
+// checked then too. A folder is checked once it is dropped.
+
+namespace dnd.dropzone
+
+pub const INVALID_TYPE: str = "file-invalid-type"
+pub const TOO_LARGE: str = "file-too-large"
+pub const TOO_SMALL: str = "file-too-small"
+pub const TOO_MANY: str = "too-many-files"
+
+/// Why a file isn't taken.
+@derive(Eq)
+pub struct FileError {
+    /// One of the constants above, or the app's own.
+    pub code: str
+    pub message: str
+}
+
+@derive(Eq)
+pub struct Rejection {
+    pub file: File
+    pub errors: Vec<FileError>
+}
+
+/// What a zone takes, and how.
+@derive(Eq)
+pub struct Options {
+    /// Anything if it is empty.
+    pub accept: Vec<Group> = []
+    pub min_bytes: u64 = 0
+    pub max_bytes: Option<u64> = .None
+    pub multiple: bool = true
+    /// With `multiple`, the most files at a time. 0 is no limit.
+    pub max_files: u64 = 0
+    pub disabled: bool = false
+    pub no_click: bool = false
+    pub no_keyboard: bool = false
+    pub no_drag: bool = false
+    pub no_paste: bool = false
+    /// A zone that this one is inside doesn't hear of what is dragged or dropped on this one.
+    pub no_bubbling: bool = false
+    /// The app checks files itself as well, and passes what it finds to `Dropzone.finish`.
+    pub own_checks: bool = false
+}
+
+/// The most files that are taken at a time, if there is a limit.
+pub fn Options.most(o: Options) -> Option<u64> {
+    if !o.multiple { return .Some(1) }
+    if o.max_files > 0 { .Some(o.max_files) } else { .None }
+}
+
+/// Files that are taken, and those that aren't.
+@derive(Eq)
+pub struct Sorted {
+    pub accepted: Vec<File> = []
+    pub rejected: Vec<Rejection> = []
+}
+
+priv const UNITS: [str; 5] = ["KB", "MB", "GB", "TB", "PB"]
+
+/// Such as `1 byte`, `1.08 KB` or `5 MB`.
+pub fn size_text(bytes: u64) -> str {
+    if bytes < 1024 { return "$bytes ${if bytes == 1 { "byte" } else { "bytes" }}" }
+    let size: u64 = 1024
+    let unit: u64 = 0
+    // A size that would print as 1024 goes up a unit.
+    while hundredths(bytes, size) >= 102_400 && unit + 1 < UNITS.len() {
+        size *= 1024
+        unit += 1
+    }
+    let all = hundredths(bytes, size)
+    let (whole, part) = (all / 100, all % 100)
+    if part == 0 { return "$whole ${UNITS[unit]}" }
+    if part % 10 == 0 { return "$whole.${part / 10} ${UNITS[unit]}" }
+    "$whole.${if part < 10 { "0" } else { "" }}$part ${UNITS[unit]}"
+}
+
+/// How many hundredths of `size` it is, rounded.
+priv fn hundredths(bytes: u64, size: u64) -> u64 { bytes / size * 100 + (bytes % size * 100 + size / 2) / size }
+
+/// What the built-in checks of one file find. They don't count files.
+pub fn Options.errors_of(o: Options, f: File) -> Vec<FileError> {
+    let out: Vec<FileError> = []
+    let wanted = tokens(o.accept)
+    if !f.is_one_of(wanted) {
+        let kinds = if wanted.len() > 1 { "one of ${std.text.join(wanted, ", ")}" } else { wanted[0].clone() }
+        out.push(FileError { code: INVALID_TYPE, message: "File type must be $kinds" })
+    }
+    let too_large: Option<u64> = match o.max_bytes { .Some(most) if f.bytes > most => .Some(most), _ => .None }
+    if too_large is .Some(most) {
+        out.push(FileError { code: TOO_LARGE, message: "File is larger than ${size_text(most)}" })
+    } else if f.bytes < o.min_bytes {
+        out.push(FileError { code: TOO_SMALL, message: "File is smaller than ${size_text(o.min_bytes)}" })
+    }
+    out
+}
+
+/// Sorts files into those that are taken and those that aren't. `found` has what else is wrong with each
+/// file, and may be shorter. A file that fails a check doesn't count towards the most files.
+pub fn Options.sort(o: Options, files: [File], found: [Vec<FileError>]) -> Sorted {
+    let out = Sorted {}
+    let surplus: Vec<Rejection> = []
+    for i in 0..files.len() {
+        let errors = o.errors_of(files[i])
+        if i < found.len() { for e in found[i] { errors.push(e.clone()) } }
+        if !errors.is_empty() {
+            out.rejected.push(Rejection { file: files[i].clone(), errors: move errors })
+            continue
+        }
+        let full = match o.most() { .Some(most) => out.accepted.len() >= most, .None => false }
+        if full {
+            surplus.push(Rejection { file: files[i].clone(), errors: [FileError { code: TOO_MANY, message: "Too many files" }] })
+        } else {
+            out.accepted.push(files[i].clone())
+        }
+    }
+    for r in surplus { out.rejected.push(r.clone()) }
+    out
+}
+
+/// What would happen to files that are held over a zone.
+@derive(Copy, Eq)
+pub enum Verdict {
+    /// Nothing is held over it.
+    Nothing
+    Accept
+    /// At least one file wouldn't be taken.
+    Reject
+    /// Only the drop will tell, as the app checks the files itself or there is a folder.
+    Unknown
+}
+
+/// Checks files that are held over a zone. The app's own check isn't run.
+pub fn Options.judge(o: Options, files: [File]) -> (Verdict, Vec<Rejection>) {
+    if files.is_empty() { return (.Nothing, []) }
+    let plain: Vec<File> = []
+    for f in files { if !f.is_folder { plain.push(f.clone()) } }
+    let sorted = o.sort(plain, [])
+    let verdict: Verdict = if !sorted.rejected.is_empty() { .Reject }
+        else if o.own_checks || plain.len() < files.len() { .Unknown }
+        else { .Accept }
+    (verdict, sorted.rejected.clone())
+}

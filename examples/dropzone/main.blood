@@ -1,0 +1,15 @@
+namespace dropzone
+
+/// Opens the window. Returns `0` on a clean exit, `2` if it couldn't be opened.
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, dnd.files.Drops, dnd.files.Desktop, gallery.Pictures, Measure } {
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        let s = State {}
+        while r.next(mut s, { _s, mut sh => sh.window(ui.app.MAIN, "Dropzone examples", WIDTH, HEIGHT) }, { _w, s, mut v => draw(s, mut v) }, on) {
+            if !r.is_open(ui.app.MAIN) { return 2 }
+            if sync(mut s, mut r) is .Some(msg) { let _ = r.send(mut s, ui.app.MAIN, move msg, on) }
+        }
+        0
+    }
+}

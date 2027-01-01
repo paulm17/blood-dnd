@@ -1,0 +1,56 @@
+namespace dnd.files
+
+/// What `choose`, `paste`, `look` and `Reader` need. Provide it in `main`.
+pub extern service Desktop {
+    priv fn open_panel(multiple: u32, folders: u32, kinds: [u8]) -> u64 = "blood_dnd_desktop_choose";
+    priv fn read_clipboard() -> u64 = "blood_dnd_desktop_paste";
+    priv fn mime(ending: [u8]) -> u64 = "blood_dnd_desktop_mime";
+    priv fn found(mut out: [u8]) = "blood_dnd_desktop_found";
+}
+
+/// What can be chosen.
+@derive(Copy, Eq)
+pub enum Choose {
+    Files
+    Folders
+}
+
+/// Asks for files that a zone would take, and waits for the answer. Returns their paths, or none if the
+/// person cancels. With more than one group in `accept`, they can pick which one to see.
+///
+/// Nothing in the app moves until this returns.
+pub fn choose(options: dnd.dropzone.Options, what: Choose) -> Vec<str> needs { Desktop } {
+    let kinds = pack(dnd.dropzone.choices(options.accept))
+    split_paths(take(Desktop.open_panel(if options.multiple { 1 } else { 0 }, if what == .Folders { 1 } else { 0 }, kinds)))
+}
+
+/// Paths of the files on the clipboard. A picture that isn't a file, such as a screenshot, is saved as
+/// `image.png` in a folder for temporary files, which macOS clears in time. None if there is only text.
+pub fn paste() -> Vec<str> needs { Desktop } { split_paths(take(Desktop.read_clipboard())) }
+
+priv fn take(size: u64) -> Vec<u8> needs { Desktop } {
+    let bytes = Vec.filled<u8>(size, 0)
+    Desktop.found(mut bytes)
+    bytes
+}
+
+/// For each group its label and what a file has to match one of, each followed by a zero, and one more zero.
+fn pack(groups: [dnd.dropzone.Group]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for group in groups {
+        out.push_str(group.label)
+        out.push_byte(0)
+        for token in dnd.dropzone.tokens([group.clone()]) {
+            out.push_str(token)
+            out.push_byte(0)
+        }
+        out.push_byte(0)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn mime_of(name: str) -> str needs { Desktop } {
+    let parts = name.split(".")
+    if parts.len() < 2 { return "" }
+    std.text.from_utf8(take(Desktop.mime(std.bytes.of_str(parts[parts.len() - 1])))) ?? ""
+}

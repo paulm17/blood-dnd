@@ -1,0 +1,174 @@
+// Derived from react-dropzone, src/index.tsx.
+// Copyright (c) 2018 Param Aggarwal. MIT License: see NOTICE.
+// Modified: translated from React to Blood. Callbacks became events that are returned. Opening the window
+// for choosing files doesn't clear the list, so cancelling keeps what was there.
+
+namespace dnd.dropzone
+
+/// How files got to a zone.
+@derive(Copy, Eq)
+pub enum Source {
+    Drop
+    Dialog
+    Paste
+}
+
+/// Something that happened in a zone.
+@derive(Eq)
+pub enum Event {
+    DialogOpened
+    DialogCancelled
+    /// Files were checked. They are in `Dropzone.accepted` and `Dropzone.rejected`. This comes before the next two.
+    Dropped
+    Accepted
+    Rejected
+    /// The files couldn't be read or checked, so they are dropped.
+    Failed { message: str }
+}
+
+/// A place for files. The app tells it what the person does, and draws it.
+///
+/// Files take two steps, as reading and checking them may take time: `begin` returns a number for the run,
+/// and `finish` or `fail` ends it. A newer run replaces an older one, which then ends without an effect.
+pub struct Dropzone {
+    pub options: Options
+    pub is_focused: bool = false
+    /// The window for choosing files is open. Files can't be dropped then.
+    pub is_dialog_open: bool = false
+    /// Files are held over it.
+    pub is_drag_active: bool = false
+    pub verdict: Verdict = .Nothing
+    /// What is known to be wrong with the files that are held over it.
+    pub drag_rejected: Vec<Rejection> = []
+    /// Files are being read or checked.
+    pub is_processing: bool = false
+    pub accepted: Vec<File> = []
+    pub rejected: Vec<Rejection> = []
+    priv run: u64 = 0
+}
+
+pub fn Dropzone.new(move options: Options) -> Dropzone { Dropzone { options: move options } }
+
+/// Whether files that are dragged can be dropped on it, also if they will be rejected.
+pub fn Dropzone.takes_drops(z: Dropzone) -> bool { !z.options.disabled && !z.options.no_drag && !z.is_dialog_open }
+
+pub fn Dropzone.takes_clicks(z: Dropzone) -> bool { !z.options.disabled && !z.options.no_click }
+
+pub fn Dropzone.takes_keys(z: Dropzone) -> bool { !z.options.disabled && !z.options.no_keyboard }
+
+pub fn Dropzone.takes_pastes(z: Dropzone) -> bool { !z.options.disabled && !z.options.no_paste }
+
+/// It got the keyboard focus, or lost it.
+pub fn Dropzone.focus(mut z: Dropzone, on: bool) { z.is_focused = on && z.takes_keys() }
+
+/// These files are held over it.
+pub fn Dropzone.drag_over(mut z: Dropzone, files: [File]) {
+    if !z.takes_drops() { return }
+    let (verdict, rejected) = z.options.judge(files)
+    z.is_drag_active = true
+    z.verdict = verdict
+    z.drag_rejected = move rejected
+}
+
+/// Nothing is held over it any more.
+pub fn Dropzone.drag_leave(mut z: Dropzone) {
+    z.is_drag_active = false
+    z.verdict = .Nothing
+    z.drag_rejected.clear()
+}
+
+/// The window for choosing files is about to open. Open it only if this returns an event.
+pub fn Dropzone.open_dialog(mut z: Dropzone) -> Vec<Event> {
+    if z.options.disabled || z.is_dialog_open { return [] }
+    z.drag_leave()
+    z.is_dialog_open = true
+    [.DialogOpened]
+}
+
+/// The window for choosing files was closed without choosing any.
+pub fn Dropzone.cancel_dialog(mut z: Dropzone) -> Vec<Event> {
+    if !z.is_dialog_open { return [] }
+    z.is_dialog_open = false
+    [.DialogCancelled]
+}
+
+/// Files have come. Read them, and pass them to `finish` with the number that this returns. `.None` means
+/// that the zone doesn't take files in this way.
+pub fn Dropzone.begin(mut z: Dropzone, source: Source) -> Option<u64> {
+    let takes = match source {
+        .Drop => z.takes_drops()
+        .Dialog => !z.options.disabled
+        .Paste => z.takes_pastes()
+    }
+    if source == .Dialog { z.is_dialog_open = false }
+    if !takes { return .None }
+    // What was pasted only replaces the files once it is checked.
+    if source != .Paste {
+        z.drag_leave()
+        z.accepted.clear()
+        z.rejected.clear()
+    }
+    z.run += 1
+    z.is_processing = true
+    .Some(z.run)
+}
+
+/// Whether a run is still going, and hasn't been replaced.
+pub fn Dropzone.is_running(z: Dropzone, run: u64) -> bool { z.is_processing && z.run == run }
+
+/// Checks the files of a run and keeps the result. `found` has what the app itself found wrong with each
+/// file, and may be empty.
+pub fn Dropzone.finish(mut z: Dropzone, run: u64, files: [File], found: [Vec<FileError>]) -> Vec<Event> {
+    if !z.is_running(run) { return [] }
+    let sorted = z.options.sort(files, found)
+    z.is_processing = false
+    z.accepted = sorted.accepted.clone()
+    z.rejected = sorted.rejected.clone()
+    let out: Vec<Event> = [.Dropped]
+    if !z.rejected.is_empty() { out.push(.Rejected) }
+    if !z.accepted.is_empty() { out.push(.Accepted) }
+    out
+}
+
+/// The files of a run couldn't be read or checked.
+pub fn Dropzone.fail_run(mut z: Dropzone, run: u64, message: str) -> Vec<Event> {
+    if !z.is_running(run) { return [] }
+    z.is_processing = false
+    [.Failed { message: message.clone() }]
+}
+
+/// Words errors in another way, such as in another language. Call it after `finish` and `drag_over`. `word` can
+/// return an error's `message` to keep it.
+pub fn Dropzone.reword(mut z: Dropzone, word: (FileError, File) -> str) {
+    for r in mut z.rejected { reword_one(mut r, word) }
+    for r in mut z.drag_rejected { reword_one(mut r, word) }
+}
+
+priv fn reword_one(mut r: Rejection, word: (FileError, File) -> str) {
+    for i in 0..r.errors.len() { r.errors[i].message = word(r.errors[i], r.file) }
+}
+
+/// Removes one of `accepted`.
+pub fn Dropzone.remove(mut z: Dropzone, index: u64) {
+    let _ = z.accepted.remove(index) catch { NotFound => { return } }
+}
+
+/// Removes one of `rejected`.
+pub fn Dropzone.remove_rejected(mut z: Dropzone, index: u64) {
+    let _ = z.rejected.remove(index) catch { NotFound => { return } }
+}
+
+/// Removes all files, and stops a run.
+pub fn Dropzone.clear(mut z: Dropzone) {
+    z.run += 1
+    z.is_processing = false
+    z.accepted.clear()
+    z.rejected.clear()
+}
+
+/// How many of the zones under the pointer hear of a drag. `stops` says for each, innermost first, whether
+/// it has `no_bubbling`.
+pub fn reach(stops: [bool]) -> u64 {
+    for i in 0..stops.len() { if stops[i] { return i + 1 } }
+    stops.len()
+}

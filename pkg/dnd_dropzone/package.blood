@@ -1,0 +1,6 @@
+/// The rules and state of a place to drop, choose or paste files, with no UI or host dependency.
+Package {
+    name: "dnd.dropzone"
+    version: "0.1.0"
+    caps: []
+}

@@ -1,0 +1,374 @@
+/// A list of examples on the left, and the one that is chosen on the right.
+namespace dropzone
+
+pub struct State {
+    pub chapters: Vec<Chapter> = chapters()
+    pub chosen: Row = Row {}
+    /// What is dragged is how many files there are, and the data of a zone is its index.
+    pub drag: dnd.ui.Controller<u64, u64> = dnd.ui.Controller.new<u64, u64>()
+    pub zones: Vec<dnd.dropzone.Dropzone> = [dnd.dropzone.Dropzone.new(dnd.dropzone.Options {})]
+    /// What is held over the window.
+    pub held: Vec<str> = []
+    pub held_files: Vec<dnd.dropzone.File> = []
+    /// What happened lately, in order.
+    pub log: Vec<str> = []
+    /// Why the last files couldn't be read or checked.
+    pub problem: str = ""
+    /// What the form says after it is sent.
+    pub sent: str = ""
+    pub thumbs: Vec<Thumb> = []
+    pub jobs: Vec<Job> = []
+    /// Tells slow checks apart.
+    pub ticket: u64 = 0
+    /// The zone that files are about to be chosen for, and whether it has been drawn since.
+    pub choosing: Option<(u64, bool)> = .None
+    pub pasting: Option<u64> = .None
+    pub pictures: Vec<str> = []
+    /// Pictures that aren't shown any more.
+    pub unused: Vec<ui.ImageId> = []
+}
+
+/// An example, by its chapter and its place in it.
+@derive(Copy, Eq)
+pub struct Row {
+    pub chapter: u64 = 0
+    pub entry: u64 = 0
+}
+
+pub struct Thumb {
+    pub name: str
+    pub image: ui.ImageId
+}
+
+/// Files that are being read or checked.
+pub struct Job {
+    zone: u64
+    run: u64
+    reader: dnd.files.Reader
+    /// Which of the files are being measured, once they are.
+    measuring: Option<Vec<u64>> = .None
+    ticket: u64 = 0
+}
+
+@derive(Copy)
+pub enum Msg {
+    Pick { row: Row }
+    /// The up or down arrow was pressed on a row.
+    Arrow { row: Row, down: bool }
+    Drag { signal: dnd.ui.Signal<u64> }
+    /// Ask for files.
+    Open { zone: u64 }
+    Paste { zone: u64 }
+    Focus { zone: u64, on: bool }
+    /// Gives the first zone the focus.
+    TakeFocus
+    Remove { zone: u64, index: u64, rejected: bool }
+    Clear { zone: u64 }
+    Submit
+    /// Looks whether a slow check is done.
+    Poll
+}
+
+/// The node that examples are drawn in.
+pub const EXAMPLE: ui.Id = ui.Id.root().child("window").child("body").child("panel").child("front").child("example")
+
+priv const LIST: ui.Id = ui.Id.root().child("window").child("body").child("list")
+priv const LOG_LENGTH: u64 = 6
+/// How many files and folders are read before the window gets a turn.
+priv const READ_AT_ONCE: u64 = 200
+
+pub fn State.entry(s: State) -> view Entry { s.chapters[s.chosen.chapter].entries[s.chosen.entry] }
+
+pub fn zone_id(index: u64) -> ui.Id { if index == 0 { EXAMPLE.child("zone") } else { EXAMPLE.child("zone").child("words").child("inner") } }
+
+fn row_id(row: Row) -> ui.Id { LIST.index(row.chapter).index(row.entry) }
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<u64>> {
+    let out: Vec<dnd.ui.Zone<u64>> = []
+    for i in 0..s.zones.len() { out.push(dnd.ui.Zone { id: zone_id(i), data: i, parent: if i > 0 { .Some(zone_id(0)) } else { .None } }) }
+    out
+}
+
+/// Shows an example, as new.
+pub fn pick(mut s: State, row: Row) {
+    s.chosen = row
+    let page = s.entry().page
+    s.zones.clear()
+    for o in move options_of(page) { s.zones.push(dnd.dropzone.Dropzone.new(move o)) }
+    s.jobs.clear()
+    s.log.clear()
+    s.problem = ""
+    s.sent = ""
+    s.choosing = .None
+    s.pasting = .None
+    drop_thumbs(mut s)
+}
+
+priv fn drop_thumbs(mut s: State) {
+    for t in s.thumbs { s.unused.push(t.image) }
+    s.thumbs.clear()
+    s.pictures.clear()
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Pick(row) => {
+            pick(mut s, row)
+            // The zone has to be drawn first.
+            if s.entry().page == .AutoFocus { cmds.after(std.time.millis(50), .TakeFocus) }
+        }
+        .Arrow { row, down } => {
+            let to = next_row(s, row, down)
+            cmds.focus(row_id(to))
+            if to != row { pick(mut s, to) }
+        }
+        .Drag(signal) => drag(mut s, signal)
+        .Open(zone) => if zone < s.zones.len() {
+            let events = s.zones[zone].open_dialog()
+            if events.is_empty() { return }
+            s.choosing = .Some((zone, false))
+            tell(mut s, zone, events)
+        }
+        .Paste(zone) => if zone < s.zones.len() && s.zones[zone].takes_pastes() { s.pasting = .Some(zone) }
+        .Focus { zone, on } => if zone < s.zones.len() { s.zones[zone].focus(on) }
+        .TakeFocus => cmds.focus(zone_id(0))
+        .Remove { zone, index, rejected } => if zone < s.zones.len() {
+            if rejected { s.zones[zone].remove_rejected(index) } else { s.zones[zone].remove(index) }
+        }
+        .Clear(zone) => if zone < s.zones.len() { s.zones[zone].clear() }
+        .Submit => s.sent = if s.zones[0].accepted.is_empty() { "Please choose a file first." } else { "Sent ${s.zones[0].accepted[0].name}." }
+        .Poll => if is_measuring(s) { cmds.after(std.time.millis(50), .Poll) }
+    }
+}
+
+priv fn next_row(s: State, row: Row, down: bool) -> Row {
+    if down {
+        if row.entry + 1 < s.chapters[row.chapter].entries.len() { return Row { entry: row.entry + 1, ..row } }
+        if row.chapter + 1 < s.chapters.len() { return Row { chapter: row.chapter + 1 } }
+    } else {
+        if row.entry > 0 { return Row { entry: row.entry - 1, ..row } }
+        if row.chapter > 0 { return Row { chapter: row.chapter - 1, entry: s.chapters[row.chapter - 1].entries.len() - 1 } }
+    }
+    row
+}
+
+priv fn drag(mut s: State, signal: dnd.ui.Signal<u64>) {
+    let takes = [z.takes_drops() for z in s.zones]
+    let events = s.drag.handle(signal) { zone, _at, count =>
+        if count == 0 || !takes[zone.data] { .None } else { .Some(dnd.Offer { data: zone.data, effect: .Copy }) }
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        for z in mut s.zones { z.drag_leave() }
+        if !e.cancelled {
+            let paths = s.held.clone()
+            for i in reached(s, e.current.targets) { take(mut s, i, .Drop, paths) }
+        }
+        s.held.clear()
+        s.held_files.clear()
+    }
+    if s.drag.is_dragging() { hover(mut s, false) }
+}
+
+/// Tells each zone whether the files are over it. `fresh` is for when they are other files than before.
+fn hover(mut s: State, fresh: bool) {
+    let over: Vec<u64> = match s.drag.location() { .Some(at) => reached(s, at.targets), .None => [] }
+    for i in 0..s.zones.len() {
+        let is_over = over.contains(i)
+        if is_over && (fresh || !s.zones[i].is_drag_active) {
+            s.zones[i].drag_over(s.held_files)
+            if s.entry().page == .French { s.zones[i].reword(french) }
+        }
+        if !is_over && s.zones[i].is_drag_active { s.zones[i].drag_leave() }
+    }
+}
+
+/// The zones that hear of a drag, innermost first.
+priv fn reached(s: State, targets: [dnd.Target<u64>]) -> Vec<u64> {
+    let all = [t.data for t in targets]
+    all.slice(0, dnd.dropzone.reach([s.zones[i].options.no_bubbling for i in all]))
+}
+
+/// Starts to read files that came to a zone.
+fn take(mut s: State, zone: u64, source: dnd.dropzone.Source, paths: [str]) {
+    let .Some(run) = s.zones[zone].begin(source) else { return }
+    s.problem = ""
+    s.sent = ""
+    s.jobs.push(Job { zone, run, reader: dnd.files.Reader.open(paths) })
+}
+
+fn is_measuring(s: State) -> bool {
+    for j in s.jobs { if j.measuring.is_some() && s.zones[j.zone].is_running(j.run) { return true } }
+    false
+}
+
+/// Writes down what happened, and does what follows from it.
+priv fn tell(mut s: State, zone: u64, events: [dnd.dropzone.Event]) {
+    let name = if s.zones.len() < 2 { "" } else if zone == 0 { "Outer: " } else { "Inner: " }
+    for e in events {
+        let text = match e {
+            .DialogOpened => "dialog opened"
+            .DialogCancelled => "dialog cancelled"
+            .Dropped => "dropped (${s.zones[zone].accepted.len()} accepted, ${s.zones[zone].rejected.len()} rejected)"
+            .Accepted => "accepted"
+            .Rejected => "rejected"
+            .Failed(_) => "failed"
+        }
+        s.log.push("$name$text")
+        if e is .Failed(message) { s.problem = message.clone() }
+        if e == .Dropped && s.entry().page == .Previews {
+            drop_thumbs(mut s)
+            for f in s.zones[zone].accepted { s.pictures.push(f.path.clone()) }
+        }
+    }
+    if s.log.len() > LOG_LENGTH { s.log = s.log.slice(s.log.len() - LOG_LENGTH, s.log.len()) }
+}
+
+/// What `work` did.
+@derive(Copy, Eq)
+pub enum Work {
+    Nothing
+    /// The window has to be drawn again, and there may be more to do.
+    Changed
+    /// A slow check has started. Send `.Poll`.
+    Started
+}
+
+/// Does a little of what needs the window or the disk: asks for files, pastes, reads, checks and loads pictures.
+pub fn work(mut s: State, mut window: ui.Window) -> Work needs { ui.WindowHost, std.sys.Fs, dnd.files.Drops, dnd.files.Desktop, gallery.Pictures, Measure } {
+    while !s.unused.is_empty() {
+        let image: Option<ui.ImageId> = try s.unused.pop()
+        if image is .Some(image) { window.release_image(image) }
+    }
+    if s.choosing is .Some((zone, drawn)) {
+        if !drawn { s.choosing = .Some((zone, true)); return .Changed }
+        s.choosing = .None
+        let paths = dnd.files.choose(s.zones[zone].options, if s.entry().page == .Folder { .Folders } else { .Files })
+        // Nothing that was dragged meanwhile counts.
+        let _ = dnd.files.next(false)
+        if paths.is_empty() { let events = s.zones[zone].cancel_dialog(); tell(mut s, zone, events) } else { take(mut s, zone, .Dialog, paths) }
+        return .Changed
+    }
+    if s.pasting is .Some(zone) {
+        s.pasting = .None
+        let paths = dnd.files.paste()
+        if !paths.is_empty() { take(mut s, zone, .Paste, paths); return .Changed }
+    }
+    if !s.pictures.is_empty() {
+        let path = s.pictures[0].clone()
+        s.pictures = s.pictures.slice(1, s.pictures.len())
+        // Two pixels for each point.
+        let size = THUMB.to_u32() * 2
+        if gallery.load_picture(path, size, size) is .Some(pixels) {
+            s.thumbs.push(Thumb { name: dnd.files.name_of(path), image: window.upload_image(pixels, size.to_u64(), size.to_u64()) })
+        }
+        return .Changed
+    }
+    work_on_files(mut s)
+}
+
+/// The part of `work` that needs no window.
+pub fn work_on_files(mut s: State) -> Work needs { std.sys.Fs, dnd.files.Desktop, Measure } {
+    let out = Work.Nothing
+    let left: Vec<Job> = []
+    for job in move std.mem.take(mut s.jobs) {
+        // A newer run took its place.
+        if !s.zones[job.zone].is_running(job.run) { continue }
+        match step(mut s, mut job) {
+            .Waiting => left.push(move job)
+            .Reading => { out = .Changed; left.push(move job) }
+            .Measuring => { out = .Started; left.push(move job) }
+            .Done => if out == .Nothing { out = .Changed }
+        }
+    }
+    s.jobs = move left
+    out
+}
+
+@derive(Copy, Eq)
+priv enum Step {
+    Waiting
+    Reading
+    Measuring
+    Done
+}
+
+priv fn step(mut s: State, mut job: Job) -> Step needs { std.sys.Fs, dnd.files.Desktop, Measure } {
+    if job.measuring is .Some(which) {
+        let .Some(widths) = take_widths(job.ticket, which.len()) else { return .Waiting }
+        end_check(mut s, job.run, job.reader.files, which, widths)
+        return .Done
+    }
+    let read: std.Result<bool, std.sys.IoError> = try job.reader.step(READ_AT_ONCE)
+    match read {
+        .Err(e) => {
+            let events = s.zones[job.zone].fail_run(job.run, "${e.path} couldn't be read.")
+            tell(mut s, job.zone, events)
+            return .Done
+        }
+        .Ok(done) => if !done { return .Reading }
+    }
+    let page = s.entry().page
+    if page == .Plugin { for f in mut job.reader.files { f.note = folder_of(f.path) } }
+    if page == .Slow || page == .Errors {
+        // What is rejected anyway isn't looked at.
+        let which: Vec<u64> = []
+        for i in 0..job.reader.files.len() { if s.zones[job.zone].options.errors_of(job.reader.files[i]).is_empty() { which.push(i) } }
+        if !which.is_empty() {
+            s.ticket += 1
+            job.ticket = s.ticket
+            start_measuring(job.ticket, [job.reader.files[i].path.clone() for i in which])
+            job.measuring = .Some(which)
+            return .Measuring
+        }
+    }
+    let found: Vec<Vec<dnd.dropzone.FileError>> = if page == .Validator { [name_length(f) for f in job.reader.files] } else { [] }
+    let events = s.zones[job.zone].finish(job.run, job.reader.files, found)
+    if page == .French { s.zones[job.zone].reword(french) }
+    tell(mut s, job.zone, events)
+    .Done
+}
+
+/// Ends a run of the first zone, now that it is known how wide its pictures are. `which` has the index of each in `files`.
+fn end_check(mut s: State, run: u64, files: [dnd.dropzone.File], which: [u64], widths: [u32]) {
+    let found: Vec<Vec<dnd.dropzone.FileError>> = []
+    for _ in files { found.push([]) }
+    for i in 0..which.len() {
+        if widths[i] == 0 {
+            let events = s.zones[0].fail_run(run, "${files[which[i]].name} isn't a picture, so it couldn't be checked.")
+            tell(mut s, 0, events)
+            return
+        }
+        if widths[i] < MIN_WIDTH { found[which[i]].push(dnd.dropzone.FileError { code: "too-narrow", message: "Image must be at least ${MIN_WIDTH}px wide" }) }
+    }
+    let events = s.zones[0].finish(run, files, found)
+    tell(mut s, 0, events)
+}
+
+fn folder_of(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() < 3 { "/" } else { parts[parts.len() - 2].clone() }
+}
+
+/// Follows files over the window. Call it after each turn of the window loop. A message that it returns has to be sent.
+pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg> needs { ui.WindowHost, std.sys.Fs, dnd.files.Drops, dnd.files.Desktop, gallery.Pictures, Measure } {
+    if s.drag.sync_window(mut r, ui.app.MAIN, zones(s)) is .Some(signal) { return .Some(.Drag { signal }) }
+    let news = dnd.files.next(s.drag.has_target())
+    match news { .Over { paths, .. } => hold(mut s, paths), .Dropped { paths, .. } => hold(mut s, paths), _ => {} }
+    if (move news).to_signal({ paths => paths.len() }) is .Some(signal) { return .Some(.Drag { signal }) }
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return .None }
+    let .Some(slot) = r.take_slot(ix) else { return .None }
+    let did = work(mut s, mut slot.sh)
+    r.restore_slot(ix, move slot)
+    if did == .Started { return .Some(.Poll) }
+    if did == .Changed { r.invalidate(ui.app.MAIN); r.wake_now() }
+    .None
+}
+
+/// Remembers what is dragged, and looks at the files if they are others than before.
+priv fn hold(mut s: State, paths: [str]) needs { std.sys.Fs, dnd.files.Desktop } {
+    if s.held == [p.clone() for p in paths] { return }
+    s.held = [p.clone() for p in paths]
+    s.held_files = dnd.files.look(paths)
+    hover(mut s, true)
+}

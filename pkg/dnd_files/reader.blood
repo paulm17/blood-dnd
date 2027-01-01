@@ -1,0 +1,81 @@
+// Derived from file-selector, src/file-selector.ts (https://github.com/react-dropzone/file-selector).
+// Copyright (c) 2020 Roland Groza. MIT License: see NOTICE.
+// Modified: translated from TypeScript to Blood. It reads paths, and a few at a time. Links to folders aren't followed.
+
+namespace dnd.files
+
+priv struct Found {
+    path: str
+    relative: str
+    name: str
+    /// It was dropped itself, and isn't in a folder that was.
+    is_top: bool
+}
+
+/// Finds the files among paths, and in the folders among them, a few at a time so that the window goes on
+/// working. Files that only matter to the system, such as `.DS_Store`, are left out.
+pub struct Reader {
+    /// The next one is last.
+    priv todo: Vec<Found> = []
+    pub files: Vec<dnd.dropzone.File> = []
+}
+
+pub fn Reader.open(paths: [str]) -> Reader {
+    let r = Reader {}
+    for i in 0..paths.len() { r.todo.push(top(paths[paths.len() - 1 - i])) }
+    r
+}
+
+priv fn top(path: str) -> Found {
+    let name = name_of(path)
+    Found { path: path.clone(), relative: "./$name", name, is_top: true }
+}
+
+/// The last part of a path, which may end in a slash.
+fn name_of(path: str) -> str {
+    let name = ""
+    for part in path.split("/") { if !part.is_empty() { name = part.clone() } }
+    name
+}
+
+/// Looks at up to `most` files and folders. Returns whether all are done. `files` is then complete.
+pub fn Reader.step(mut r: Reader, most: u64) -> bool needs { std.sys.Fs, Desktop } fails { std.sys.IoError } {
+    for _ in 0..most {
+        let next: Option<Found> = try r.todo.pop()
+        let .Some(next) = next else { return true }
+        if next.name == ".DS_Store" || next.name == "Thumbs.db" { continue }
+        let about = std.sys.Fs.stat(next.path)?
+        if about.kind == .Symlink {
+            // One that leads nowhere is left out if it was in a folder.
+            if !next.is_top && !std.sys.Fs.exists(next.path)? { continue }
+            about = if next.is_top { follow(next.path)? } else { follow(next.path) catch { std.sys.IoError { .. } => continue } }
+            if about.kind == .Dir && !next.is_top { continue }
+        }
+        if about.kind == .Dir {
+            let inside = std.sys.Fs.list(next.path)?
+            let around = if next.is_top { "/${next.name}" } else { next.relative.clone() }
+            for i in 0..inside.len() {
+                let name = inside[inside.len() - 1 - i].name.clone()
+                r.todo.push(Found { path: std.path.join(next.path, name), relative: "$around/$name", name, is_top: false })
+            }
+        } else if about.kind == .File {
+            r.files.push(dnd.dropzone.File { path: next.path.clone(), relative: next.relative.clone(), name: next.name.clone(), bytes: about.len, mime: mime_of(next.name) })
+        }
+    }
+    r.todo.is_empty()
+}
+
+priv fn follow(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? }
+
+/// What is known of paths that are being dragged, for `Dropzone.drag_over`. Folders aren't opened, and what
+/// can't be read counts as an empty file.
+pub fn look(paths: [str]) -> Vec<dnd.dropzone.File> needs { std.sys.Fs, Desktop } {
+    let out: Vec<dnd.dropzone.File> = []
+    for path in paths {
+        let it = top(path)
+        let about: Option<std.sys.Stat> = try follow(path)
+        let (bytes, is_folder): (u64, bool) = match about { .Some(s) => (s.len, s.kind == .Dir), .None => (0, false) }
+        out.push(dnd.dropzone.File { path: it.path.clone(), relative: it.relative.clone(), name: it.name.clone(), bytes, mime: mime_of(it.name), is_folder })
+    }
+    out
+}

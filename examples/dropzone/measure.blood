@@ -1,0 +1,24 @@
+namespace dropzone
+
+/// Finds how wide pictures are, without holding up the window. Provide it in `main`.
+pub extern service Measure {
+    priv fn measure(ticket: u64, paths: [u8]) = "blood_dropzone_measure";
+    priv fn measured(ticket: u64, mut out: [u32]) -> u32 = "blood_dropzone_measured";
+}
+
+/// Starts on these pictures, in place of any before them.
+fn start_measuring(ticket: u64, paths: [str]) needs { Measure } {
+    let bytes = std.bytes.Bytes.new()
+    for path in paths {
+        bytes.push_str(path)
+        bytes.push_byte(0)
+    }
+    Measure.measure(ticket, bytes)
+}
+
+/// How wide each of `count` pictures is, or 0 for what isn't one. `.None` until all are known.
+fn take_widths(ticket: u64, count: u64) -> Option<Vec<u32>> needs { Measure } {
+    let out = Vec.filled<u32>(count, 0)
+    if Measure.measured(ticket, mut out) == 0 { return .None }
+    .Some(out)
+}

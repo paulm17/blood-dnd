@@ -9,4 +9,25 @@ pkg/dnd_files/mac/drop.m is adapted from UniDragAndDropForMac (https://github.co
 Copyright (c) 2020 Shunsuke Ohba, MIT License, and GLFW (https://github.com/glfw/glfw), Copyright (c) 2009-2019
 Camilla Löwy, zlib License. Both licenses are at the end of that file.
 
-blood-dnd is not affiliated with or endorsed by Atlassian.
+pkg/dnd_dropzone and examples/dropzone are derived from react-dropzone
+(https://github.com/react-dropzone/react-dropzone), Copyright (c) 2018 Param Aggarwal, and use rules from attr-accept
+(https://github.com/react-dropzone/attr-accept), Copyright (c) 2015 Andrey Okonetchnikov. pkg/dnd_files/reader.blood is
+derived from file-selector (https://github.com/react-dropzone/file-selector), Copyright (c) 2020 Roland Groza.
+They were translated from TypeScript to Blood and modified. All three have this license:
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+blood-dnd is not affiliated with or endorsed by Atlassian or react-dropzone.

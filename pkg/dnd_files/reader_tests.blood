@@ -1,0 +1,37 @@
+namespace dnd.files.reader_tests
+
+priv fn relatives(files: [dnd.dropzone.File]) -> str { std.text.join([f.relative.clone() for f in files], " ") }
+
+test "folders are read to the bottom, a few things at a time" {
+    provide { std.sys.Host, dnd.files.Desktop } {
+        let dir = std.r#test.TempDir.with_prefix("reader")?
+        let at = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.make_dir_all("$at/box/deep")?
+        for name in ["a.txt", "box/b.png", "box/.DS_Store", "box/deep/c", "box/z.txt"] { std.sys.write_text("$at/$name", name)? }
+        // A link to the folder around it would go on for ever.
+        std.sys.Fs.symlink("$at/box", "$at/box/deep/loop")?
+        std.sys.Fs.symlink("$at/a.txt", "$at/box/link.txt")?
+        std.sys.Fs.symlink("$at/gone", "$at/box/nowhere")?
+        let r = dnd.files.Reader.open(["$at/a.txt", "$at/box/"])
+        let steps: u64 = 0
+        while !r.step(2)? { steps += 1; assert steps < 20 }
+        assert steps > 2
+        assert relatives(r.files) == "./a.txt /box/b.png /box/deep/c /box/link.txt /box/z.txt"
+        assert r.files[0].bytes == 5 && r.files[0].path == "$at/a.txt" && r.files[0].name == "a.txt"
+        let seen = dnd.files.look(["$at/a.txt", "$at/box", "$at/gone"])
+        assert !seen[0].is_folder && seen[0].bytes == 5 && seen[1].is_folder && seen[2].bytes == 0
+        if std.os.target() is .MacOs { assert r.files[0].mime == "text/plain" && r.files[1].mime == "image/png" && r.files[2].mime == "" }
+        let missing = dnd.files.Reader.open(["$at/gone"])
+        let failed = try missing.step(1)
+        assert failed.is_err()
+    }
+}
+
+test "kinds are packed with zeros between them" {
+    let kind = dnd.dropzone.Accept { mime: "image/*", endings: [".png", ".gif"] }
+    let group = dnd.dropzone.Group { label: "Pictures", kinds: [move kind] }
+    let packed = std.text.from_utf8(dnd.files.pack([group.clone(), group.clone()]))?
+    assert packed.replace("\0", "|") == "Pictures|.png|.gif||Pictures|.png|.gif||"
+    assert dnd.files.name_of("/a/b.txt") == "b.txt" && dnd.files.name_of("/a/b/") == "b" && dnd.files.name_of("/") == ""
+}

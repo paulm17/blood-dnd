@@ -1,0 +1,111 @@
+// The cases are from react-dropzone, src/index.spec.tsx. Copyright (c) 2018 Param Aggarwal. MIT License: see NOTICE.
+
+namespace dnd.dropzone.dropzone_tests
+
+priv fn file(name: str) -> dnd.dropzone.File { dnd.dropzone.File { path: "/$name", relative: "./$name", name: name.clone(), bytes: name.len() } }
+
+priv fn zone(move options: dnd.dropzone.Options) -> dnd.dropzone.Dropzone { dnd.dropzone.Dropzone.new(move options) }
+
+/// Takes the files at once.
+priv fn give(mut z: dnd.dropzone.Dropzone, source: dnd.dropzone.Source, files: [dnd.dropzone.File]) -> Vec<dnd.dropzone.Event> {
+    let .Some(run) = z.begin(source) else { return [] }
+    z.finish(run, files, [])
+}
+
+test "files that are dropped, chosen or pasted are sorted, and the events say what there is" {
+    for source in [dnd.dropzone.Source.Drop, .Dialog, .Paste] {
+        let z = zone(dnd.dropzone.Options { max_bytes: .Some(2) })
+        assert give(mut z, source, [file("a"), file("long")]) == [.Dropped, .Rejected, .Accepted]
+        assert z.accepted == [file("a")] && z.rejected.len() == 1 && !z.is_processing
+        assert give(mut z, source, [file("b")]) == [.Dropped, .Accepted] && z.accepted == [file("b")] && z.rejected.is_empty()
+        assert give(mut z, source, []) == [.Dropped] && z.accepted.is_empty()
+    }
+}
+
+test "each way to give files can be turned off" {
+    let off = zone(dnd.dropzone.Options { disabled: true })
+    assert off.begin(.Drop).is_none() && off.begin(.Dialog).is_none() && off.begin(.Paste).is_none() && off.open_dialog().is_empty()
+    assert !off.takes_clicks() && !off.takes_keys()
+    off.drag_over([file("a")])
+    off.focus(true)
+    assert !off.is_drag_active && !off.is_focused
+    let no_drag = zone(dnd.dropzone.Options { no_drag: true })
+    assert no_drag.begin(.Drop).is_none() && no_drag.begin(.Paste).is_some()
+    let no_paste = zone(dnd.dropzone.Options { no_paste: true })
+    assert no_paste.begin(.Paste).is_none() && no_paste.begin(.Drop).is_some()
+    let no_keys = zone(dnd.dropzone.Options { no_keyboard: true, no_click: true })
+    no_keys.focus(true)
+    // The app can still open the window itself.
+    assert !no_keys.is_focused && !no_keys.takes_clicks() && no_keys.open_dialog() == [.DialogOpened]
+}
+
+test "a drag lights the zone up until it leaves or is dropped" {
+    let z = zone(dnd.dropzone.Options { max_bytes: .Some(2) })
+    z.drag_over([file("long")])
+    assert z.is_drag_active && z.verdict == .Reject && z.drag_rejected.len() == 1
+    z.drag_leave()
+    assert !z.is_drag_active && z.verdict == .Nothing && z.drag_rejected.is_empty()
+    z.drag_over([file("a")])
+    assert z.verdict == .Accept
+    let _ = give(mut z, .Drop, [file("a")])
+    assert !z.is_drag_active && z.verdict == .Nothing
+}
+
+test "while files are being chosen, none can be dropped" {
+    let z = zone(dnd.dropzone.Options {})
+    let _ = give(mut z, .Drop, [file("a")])
+    assert z.open_dialog() == [.DialogOpened] && z.is_dialog_open && z.open_dialog().is_empty()
+    z.drag_over([file("b")])
+    assert !z.is_drag_active && z.begin(.Drop).is_none()
+    // Cancelling keeps what was there.
+    assert z.cancel_dialog() == [.DialogCancelled] && z.cancel_dialog().is_empty() && z.accepted == [file("a")]
+    let _ = z.open_dialog()
+    assert give(mut z, .Dialog, [file("b")]) == [.Dropped, .Accepted] && !z.is_dialog_open
+    assert give(mut z, .Drop, [file("c")]).len() == 2
+}
+
+test "a newer run replaces one that isn't done" {
+    let z = zone(dnd.dropzone.Options { own_checks: true })
+    let (old, new) = (z.begin(.Drop) ?? 0, z.begin(.Drop) ?? 0)
+    assert old != new && z.is_processing
+    assert z.finish(old, [file("old")], []).is_empty() && z.fail_run(old, "late").is_empty() && z.is_processing
+    assert z.finish(new, [file("new")], []) == [.Dropped, .Accepted] && z.accepted == [file("new")]
+    assert z.finish(new, [file("again")], []).is_empty()
+}
+
+test "a run that fails says so, and one that is cleared says nothing" {
+    let z = zone(dnd.dropzone.Options {})
+    let run = z.begin(.Drop) ?? 0
+    assert z.fail_run(run, "no") == [.Failed { message: "no" }] && !z.is_processing && z.accepted.is_empty()
+    let cleared = z.begin(.Drop) ?? 0
+    z.clear()
+    assert !z.is_processing && z.finish(cleared, [file("a")], []).is_empty() && z.accepted.is_empty()
+}
+
+test "files are removed one at a time, also if they have the same name" {
+    let z = zone(dnd.dropzone.Options { max_bytes: .Some(2) })
+    let second = dnd.dropzone.File { path: "/other/a", ..file("a") }
+    let _ = give(mut z, .Drop, [file("a"), second.clone(), file("long")])
+    z.remove(0)
+    assert z.accepted == [second] && z.rejected.len() == 1
+    z.remove(7)
+    z.remove_rejected(0)
+    assert z.accepted.len() == 1 && z.rejected.is_empty()
+    z.clear()
+    assert z.accepted.is_empty()
+}
+
+test "an inner zone can keep a drag to itself" {
+    assert dnd.dropzone.reach([false, false]) == 2 && dnd.dropzone.reach([true, false]) == 1 && dnd.dropzone.reach([false, true, false]) == 2 && dnd.dropzone.reach([]) == 0
+}
+
+test "messages can be replaced, by code and with the file" {
+    let z = zone(dnd.dropzone.Options { max_bytes: .Some(2), max_files: 1 })
+    let language = "FR"
+    z.drag_over([file("long")])
+    z.reword { e, f => "$language ${f.name} ${e.code}" }
+    assert z.drag_rejected[0].errors[0].message == "FR long file-too-large"
+    let _ = give(mut z, .Drop, [file("long"), file("a"), file("b")])
+    z.reword { e, _f => if e.code == dnd.dropzone.TOO_MANY { "Trop de fichiers" } else { e.message.clone() } }
+    assert z.rejected[0].errors[0].message == "File is larger than 2 bytes" && z.rejected[1].errors[0].message == "Trop de fichiers"
+}

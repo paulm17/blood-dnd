@@ -1,0 +1,156 @@
+// Derived from react-dropzone, docs/components/examples.tsx and docs/pages/examples.
+// Copyright (c) 2018 Param Aggarwal. MIT License: see NOTICE.
+// Modified: translated from React to Blood. Each example is its options and a few words, and all are drawn by the same code.
+
+/// The list of examples, and what makes each of them different.
+namespace dropzone
+
+@derive(Copy, Eq)
+pub enum Page {
+    Basic
+    Disabled
+    Removable
+    AutoFocus
+    NoClick
+    NoKeyboard
+    NoDrag
+    NoPaste
+    Button
+    Types
+    Endings
+    Sizes
+    One
+    Most
+    During
+    Styling
+    Overlay
+    Validator
+    French
+    Nested
+    Inner
+    Folder
+    Paste
+    Slow
+    Errors
+    Previews
+    Form
+    Plugin
+    Groups
+}
+
+pub struct Entry {
+    pub page: Page
+    pub title: str
+    pub about: str
+    /// The options that matter here.
+    pub code: str = "Options {}"
+    /// Under the text in the zone.
+    pub hint: str = ""
+}
+
+pub struct Chapter {
+    pub title: str
+    pub entries: Vec<Entry>
+}
+
+const MAX_NAME: u64 = 20
+const MIN_WIDTH: u32 = 250
+
+pub fn chapters() -> Vec<Chapter> {
+    [
+        Chapter { title: "Basics", entries: [
+            Entry { page: .Basic, title: "Basic", about: "Drop files from Finder, or click to choose them. New files take the place of the ones before." },
+            Entry { page: .Disabled, title: "Disabled", about: "Nothing can be dropped, chosen or pasted here.", code: "disabled: true" },
+            Entry { page: .Removable, title: "Removing files", about: "Remove files one at a time, or all of them.", code: "zone.remove(index)   zone.clear()" },
+        ] },
+        Chapter { title: "Ways in", entries: [
+            Entry { page: .AutoFocus, title: "Focus on opening", about: "The zone has the keyboard focus when you click its name on the left. Space or Enter asks for files.", code: "cmds.focus(zone_id)" },
+            Entry { page: .NoClick, title: "Without clicks", about: "A click only gives the zone the focus. Space and Enter still ask for files.", code: "no_click: true" },
+            Entry { page: .NoKeyboard, title: "Without the keyboard", about: "Space, Enter and the focus do nothing. Clicks still work.", code: "no_keyboard: true" },
+            Entry { page: .NoDrag, title: "Without dragging", about: "Files can only be chosen or pasted.", code: "no_drag: true" },
+            Entry { page: .NoPaste, title: "Without pasting", about: "Files can only be dropped or chosen.", code: "no_paste: true" },
+            Entry { page: .Button, title: "Opening the dialog", about: "Only the button asks for files. The list of events shows when that window opens, and when you cancel it.", code: "no_click: true   no_keyboard: true   zone.open_dialog()" },
+        ] },
+        Chapter { title: "Limits", entries: [
+            Entry { page: .Types, title: "File types", about: "Other files are listed as rejected, with the reason.", code: "accept: image/jpeg, image/png", hint: "Only JPEG and PNG pictures will be accepted" },
+            Entry { page: .Endings, title: "Name endings", about: "All pictures are meant, but the endings narrow that down.", code: "accept: image/* with .jpeg, .png", hint: "Only names that end in .jpeg or .png will be accepted, so not .jpg" },
+            Entry { page: .Sizes, title: "File size", about: "Files that are too large or too small are rejected.", code: "min_bytes: 1024   max_bytes: 1048576", hint: "From 1 KB to 1 MB" },
+            Entry { page: .One, title: "One file", about: "The first file is accepted, and the others are too many.", code: "multiple: false", hint: "1 file is the most that you can drop here" },
+            Entry { page: .Most, title: "Most files", about: "The first two files that are fine are accepted, and the others are too many.", code: "max_files: 2", hint: "2 files are the most that you can drop here" },
+        ] },
+        Chapter { title: "During a drag", entries: [
+            Entry { page: .During, title: "Accept and reject", about: "Hold files over the zone without letting go. What is wrong with them is listed before you drop them.", code: "accept: image/* with .jpeg, .png   zone.verdict   zone.drag_rejected" },
+            Entry { page: .Styling, title: "Styling", about: "The zone is blue with the focus, green when it would take the files and red when it wouldn't.", code: "accept: image/*   zone.is_focused   zone.verdict" },
+            Entry { page: .Overlay, title: "Drag overlay", about: "As soon as files are over the window, all of the example lights up, and the zone itself once they are over it.", code: "drag.is_dragging()   zone.is_drag_active", hint: "Only pictures will be accepted" },
+        ] },
+        Chapter { title: "Your own checks", entries: [
+            Entry { page: .Validator, title: "Validator", about: "A function of the app checks each file. Until the drop, nobody knows what it will say, so the zone stays blue.", code: "own_checks: true   zone.finish(run, files, [name_length(f) for f in files])", hint: "Only names of up to 20 characters will be accepted" },
+            Entry { page: .French, title: "Other messages", about: "The app words the errors itself, here in French.", code: "max_bytes: 1024   max_files: 2   zone.reword(french)", hint: "2 fichiers au plus, de 1 Ko au plus" },
+        ] },
+        Chapter { title: "Nested zones", entries: [
+            Entry { page: .Nested, title: "Both zones", about: "What is dropped on the inner zone goes to both. The list of events shows the inner one first.", code: "Options {}   inside   Options {}" },
+            Entry { page: .Inner, title: "Only the inner one", about: "The inner zone keeps what is dropped on it to itself.", code: "Options {}   inside   no_bubbling: true" },
+        ] },
+        Chapter { title: "Folders and pasting", entries: [
+            Entry { page: .Folder, title: "Folders", about: "Drop a folder, or click to choose one. All files in it are listed, also those in folders inside it. The other examples take dropped folders too.", code: "dnd.files.choose(options, .Folders)" },
+            Entry { page: .Paste, title: "Pasting", about: "Copy files in Finder, or take a screenshot with Control, Shift, Command and 4. Then click the zone and press Command and V.", code: "no_click: true   dnd.files.paste()" },
+        ] },
+        Chapter { title: "Slow work", entries: [
+            Entry { page: .Slow, title: "Slow validator", about: "The app looks up how wide each picture is in the background, which takes a while here. New files take the place of those that are being checked.", code: "accept: image/*   own_checks: true", hint: "Pictures have to be at least 250 pixels wide" },
+            Entry { page: .Errors, title: "Errors", about: "The same check, for any file. Drop something that isn't a picture, and the check itself fails.", code: "own_checks: true   zone.fail_run(run, message)", hint: "Try a file that isn't a picture" },
+        ] },
+        Chapter { title: "All together", entries: [
+            Entry { page: .Previews, title: "Previews", about: "Shows the pictures that were accepted.", code: "accept: image/*" },
+            Entry { page: .Form, title: "In a form", about: "The form can't be sent without a file.", code: "if zone.accepted.is_empty() { .. }" },
+            Entry { page: .Plugin, title: "Reading in your own way", about: "The app adds a note to each file when it reads them: the folder that it came from.", code: "File { note: folder, ..file }" },
+            Entry { page: .Groups, title: "Groups of types", about: "The window for choosing files has a menu with both groups. Dropping takes files of either.", code: "accept: [Pictures, Documents]", hint: "Pictures, PDF and text files" },
+        ] },
+    ]
+}
+
+/// The options of each zone. If there are two, the second is inside the first.
+pub fn options_of(page: Page) -> Vec<dnd.dropzone.Options> {
+    match page {
+        .Disabled => [dnd.dropzone.Options { disabled: true }]
+        .NoClick | .Paste => [dnd.dropzone.Options { no_click: true }]
+        .NoKeyboard => [dnd.dropzone.Options { no_keyboard: true }]
+        .NoDrag => [dnd.dropzone.Options { no_drag: true }]
+        .NoPaste => [dnd.dropzone.Options { no_paste: true }]
+        .Button => [dnd.dropzone.Options { no_click: true, no_keyboard: true }]
+        .Types => [dnd.dropzone.Options { accept: [group("", [kind("image/jpeg", []), kind("image/png", [])])] }]
+        .Endings | .During => [dnd.dropzone.Options { accept: [group("", [kind("image/*", [".jpeg", ".png"])])] }]
+        .Sizes => [dnd.dropzone.Options { min_bytes: 1024, max_bytes: .Some(1_048_576) }]
+        .One => [dnd.dropzone.Options { multiple: false }]
+        .Most => [dnd.dropzone.Options { max_files: 2 }]
+        .Styling | .Previews | .Overlay => [dnd.dropzone.Options { accept: [pictures()] }]
+        .Validator => [dnd.dropzone.Options { own_checks: true }]
+        .French => [dnd.dropzone.Options { max_bytes: .Some(1024), max_files: 2 }]
+        .Nested => [dnd.dropzone.Options {}, dnd.dropzone.Options {}]
+        .Inner => [dnd.dropzone.Options {}, dnd.dropzone.Options { no_bubbling: true }]
+        .Slow => [dnd.dropzone.Options { accept: [pictures()], own_checks: true }]
+        .Errors => [dnd.dropzone.Options { own_checks: true }]
+        .Groups => [dnd.dropzone.Options { accept: [
+            group("Pictures", [kind("image/*", [])]), group("Documents", [kind("application/pdf", [".pdf"]), kind("text/plain", [".txt", ".md"])]),
+        ] }]
+        .Basic | .Removable | .AutoFocus | .Folder | .Form | .Plugin => [dnd.dropzone.Options {}]
+    }
+}
+
+priv fn kind(mime: str, endings: [str]) -> dnd.dropzone.Accept { dnd.dropzone.Accept { mime: mime.clone(), endings: [e.clone() for e in endings] } }
+
+priv fn group(label: str, kinds: [dnd.dropzone.Accept]) -> dnd.dropzone.Group { dnd.dropzone.Group { label: label.clone(), kinds: [k.clone() for k in kinds] } }
+
+priv fn pictures() -> dnd.dropzone.Group { group("", [kind("image/*", [])]) }
+
+fn name_length(f: dnd.dropzone.File) -> Vec<dnd.dropzone.FileError> {
+    let count: u64 = 0
+    for _ in f.name.chars() { count += 1 }
+    if count <= MAX_NAME { return [] }
+    [dnd.dropzone.FileError { code: "name-too-large", message: "Name is larger than $MAX_NAME characters" }]
+}
+
+fn french(e: dnd.dropzone.FileError, f: dnd.dropzone.File) -> str {
+    if e.code == dnd.dropzone.TOO_LARGE { return "${f.name} dépasse la taille maximale" }
+    if e.code == dnd.dropzone.TOO_MANY { return "Trop de fichiers" }
+    e.message.clone()
+}

@@ -42,3 +42,7 @@ The gallery's tree lists the first five in grey, with the reason.
 - A menu that waits for the keyboard focus in List comparison waits for the pointer here.
 - The ⋯ menus of Backlog move its items.
 - The finished chessboard is the last stage of the tutorial.
+
+## Compared with react-dropzone
+
+See [The dropzone and react-dropzone](dropzone.md).

@@ -1,0 +1,77 @@
+// The cases are from react-dropzone, src/utils/index.spec.ts and src/index.spec.tsx.
+// Copyright (c) 2018 Param Aggarwal. MIT License: see NOTICE.
+
+namespace dnd.dropzone.check_tests
+
+priv fn file(name: str, mime: str, bytes: u64) -> dnd.dropzone.File { dnd.dropzone.File { path: "/$name", relative: "./$name", name: name.clone(), mime: mime.clone(), bytes } }
+
+priv fn only(mime: str, endings: [str]) -> Vec<dnd.dropzone.Group> { [dnd.dropzone.Group { kinds: [dnd.dropzone.Accept { mime: mime.clone(), endings: [e.clone() for e in endings] }] }] }
+
+priv fn names(files: [dnd.dropzone.File]) -> str { std.text.join([f.name.clone() for f in files], " ") }
+
+/// `name: code code`, for each.
+priv fn codes(rejected: [dnd.dropzone.Rejection]) -> str {
+    std.text.join(["${r.file.name}: ${std.text.join([e.code.clone() for e in r.errors], " ")}" for r in rejected], ", ")
+}
+
+priv fn too_long(f: dnd.dropzone.File) -> Vec<dnd.dropzone.FileError> {
+    if f.name.len() > 10 { [dnd.dropzone.FileError { code: "name-too-large", message: "Too long" }] } else { [] }
+}
+
+test "sizes are worded as the original does" {
+    let kb: u64 = 1024
+    let mb = kb * kb
+    let gb = mb * kb
+    let tb = gb * kb
+    let cases: [(u64, str); 16] = [
+        (0, "0 bytes"), (1, "1 byte"), (100, "100 bytes"), (1023, "1023 bytes"), (kb, "1 KB"), (1111, "1.08 KB"), (1112, "1.09 KB"), (1536, "1.5 KB"),
+        (mb - 6, "1023.99 KB"), (mb - 5, "1 MB"), (mb, "1 MB"), (gb - 5243, "1023.99 MB"), (gb - 5242, "1 GB"), (tb, "1 TB"), (tb * kb, "1 PB"), (tb * mb, "1024 PB"),
+    ]
+    for (bytes, text) in cases { assert dnd.dropzone.size_text(bytes) == text }
+}
+
+test "errors say what would be taken" {
+    let one = dnd.dropzone.Options { accept: only("text/markdown", []), max_bytes: .Some(1536), min_bytes: 2 }
+    let big = one.errors_of(file("a.xyz", "", 2000))
+    assert big.len() == 2 && big[0].code == dnd.dropzone.INVALID_TYPE && big[0].message == "File type must be text/markdown"
+    assert big[1].code == dnd.dropzone.TOO_LARGE && big[1].message == "File is larger than 1.5 KB"
+    let small = one.errors_of(file("a.md", "text/markdown", 1))
+    assert small.len() == 1 && small[0].code == dnd.dropzone.TOO_SMALL && small[0].message == "File is smaller than 2 bytes"
+    let two = dnd.dropzone.Options { accept: only("image/*", [".jpeg", ".png"]) }
+    assert two.errors_of(file("cats.png", "image/png", 1)).is_empty()
+    assert two.errors_of(file("cats.gif", "image/gif", 1))[0].message == "File type must be one of .jpeg, .png"
+}
+
+test "the first files up to the limit are taken, and bad ones don't count" {
+    let files = [file("1.png", "", 1), file("2.gif", "", 1), file("3.png", "", 1), file("4.png", "", 1)]
+    let two = dnd.dropzone.Options { accept: only("image/png", [".png"]), max_files: 2 }.sort(files, [])
+    assert names(two.accepted) == "1.png 3.png" && codes(two.rejected) == "2.gif: file-invalid-type, 4.png: too-many-files"
+    let one = dnd.dropzone.Options { multiple: false, max_files: 3 }.sort(files, [])
+    assert names(one.accepted) == "1.png" && one.rejected.len() == 3
+    assert dnd.dropzone.Options {}.sort(files, []).accepted.len() == 4
+}
+
+test "the app's errors are added to the built-in ones, and none is fine" {
+    let o = dnd.dropzone.Options { max_bytes: .Some(5), own_checks: true }
+    let files = [file("short", "", 1), file("a very long name", "", 9), file("fine", "", 9)]
+    let long = [too_long(files[i]) for i in 0..files.len()]
+    let sorted = o.sort(files, long)
+    assert names(sorted.accepted) == "short" && codes(sorted.rejected) == "a very long name: file-too-large name-too-large, fine: file-too-large"
+    let found: Vec<Vec<dnd.dropzone.FileError>> = [[], [dnd.dropzone.FileError { code: "a", message: "" }, dnd.dropzone.FileError { code: "b", message: "" }]]
+    let later = dnd.dropzone.Options { own_checks: true }.sort([file("x", "", 1), file("y", "", 1), file("z", "", 1)], found)
+    assert names(later.accepted) == "x z" && codes(later.rejected) == "y: a b"
+}
+
+test "a drag is judged by what is known before the drop" {
+    let images = dnd.dropzone.Options { accept: only("image/*", []), max_bytes: .Some(10) }
+    let png = file("a.png", "image/png", 1)
+    assert images.judge([]).0 == .Nothing && images.judge([png.clone()]).0 == .Accept
+    let (verdict, rejected) = images.judge([png.clone(), file("b.txt", "text/plain", 1), file("c.png", "image/png", 11)])
+    assert verdict == .Reject && codes(rejected) == "b.txt: file-invalid-type, c.png: file-too-large"
+    assert dnd.dropzone.Options { multiple: false }.judge([png.clone(), png.clone()]).0 == .Reject
+    let checked = dnd.dropzone.Options { accept: only("image/*", []), own_checks: true }
+    assert checked.judge([file("a.png", "image/png", 1)]).0 == .Unknown
+    assert checked.judge([file("b.txt", "text/plain", 1)]).0 == .Reject
+    let folder = dnd.dropzone.File { path: "/f", relative: "./f", name: "f", is_folder: true }
+    assert images.judge([folder.clone()]).0 == .Unknown && images.judge([folder, file("b.txt", "text/plain", 1)]).0 == .Reject
+}
