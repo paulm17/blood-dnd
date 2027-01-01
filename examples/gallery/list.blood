@@ -40,25 +40,13 @@ fn row_id(item: u64) -> ui.Id { ROOT.index(item) }
 
 pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> { [dnd.ui.Zone { id: row_id(i), data: Place { item: i } } for i in s.items] }
 
-/// What the menu of an item offers.
-fn menu_items(s: State, item: u64) -> Vec<gallery.MenuItem> {
-    let at = find(s, item) ?? 0
-    let (first, last) = (at == 0, at + 1 == s.items.len())
-    [
-        gallery.MenuItem { label: "Move to top", disabled: first }, gallery.MenuItem { label: "Move up", disabled: first },
-        gallery.MenuItem { label: "Move down", disabled: last }, gallery.MenuItem { label: "Move to bottom", disabled: last },
-    ]
-}
-
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Drag(signal) => on_drag(mut s, signal, mut cmds)
         .Menu(what) => {
             let .Some((item, picked)) = gallery.menu_on(mut s.menu, what, mut cmds, { msg => Msg.Menu { msg } }) else { return }
             let .Some(at) = find(s, item) else { return }
-            let last = s.items.len() - 1
-            let to = if picked == 0 { 0 } else if picked == 1 { at.saturating_sub(1) } else if picked == 2 { std.num.min(at + 1, last) } else { last }
-            move_item(mut s, at, to, mut cmds)
+            move_item(mut s, at, gallery.order_to(at, s.items.len(), picked), mut cmds)
         }
         .Unlit => s.lit = .None
     }
@@ -67,7 +55,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 priv fn on_drag(mut s: State, signal: dnd.ui.Signal<u64>, mut cmds: ui.Cmds<Msg>) {
     let .Some(from) = find(s, signal.source) else { return }
     if s.drag.is_click(signal) {
-        let items = menu_items(s, signal.source)
+        let items = gallery.order_items(from, s.items.len())
         s.menu = gallery.open_menu(mut cmds, items, signal.source, signal.id, signal.rect)
     }
     if signal.step() is .Some(towards) {
@@ -129,11 +117,7 @@ priv fn row(mut v: ui.View<Msg>, s: State, item: u64, last: bool) {
         gallery.handle(mut v, "Reorder ${LABELS[item]}")
         dnd.ui.drag_handle(mut v, s.drag, item, row_id(item)) { signal => .Drag { signal } }
         v.text_box("label", LABELS[item], .Fill, .Hug, text)
-        v.row("end", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            gallery.tag(mut v, "count", "1", 8.0)
-            gallery.avatar(mut v, 24.0)
-            gallery.tag(mut v, "state", "Todo", 3.0)
-        }
+        gallery.task_end(mut v)
     }
     if last { return }
     let edge = v.style(ui.Style { bg: .Some(gallery.line()) })
@@ -142,12 +126,8 @@ priv fn row(mut v: ui.View<Msg>, s: State, item: u64, last: bool) {
 
 pub fn layer(s: State, mut v: ui.View<Msg>) {
     let look = dnd.ui.Look { away: .Some(ui.Size { w: 16.0, h: 8.0 }), ..gallery.drop_look() }
-    dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v =>
-        let style = v.style(ui.Style { bg: .Some(gallery.white()), radius: 3.0, pad: ui.Insets.xy(8.0, 4.0), shadow_blur: 8.0, shadow_dy: 3.0, shadow_alpha: 0.25 })
-        let text = gallery.ink_style(mut v)
-        v.row("chip", ui.Box { w: .Hug, style }) { mut v =>
-            if s.drag.source() is .Some(item) { v.text("label", LABELS[item], text) }
-        }
+    dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v => if s.drag.source() is .Some(item) { gallery.chip(mut v, LABELS[item]) } }
+    if s.menu is .Some(m) {
+        gallery.menu(mut v, m, gallery.order_items(find(s, m.of) ?? 0, s.items.len())) { msg => .Menu { msg } }
     }
-    if s.menu is .Some(m) { gallery.menu(mut v, m, menu_items(s, m.of)) { msg => .Menu { msg } } }
 }

@@ -1,0 +1,41 @@
+namespace gallery.virtual_list_tests
+
+priv fn open() -> gallery.bench_tests.Bench { gallery.bench_tests.Bench.open(.VirtualList) }
+priv fn handle(t: gallery.bench_tests.Bench, item: u64) -> (f32, f32) { t.middle(gallery.virtual_list.inner_id(item).child("parts").child("handle")) }
+priv fn is_shown(t: gallery.bench_tests.Bench, item: u64) -> bool {
+    let (_, y) = t.middle(gallery.virtual_list.inner_id(item))
+    let .Some(list) = t.w.rect_of(gallery.virtual_list.LIST) else { return false }
+    y > list.y && y < list.y + list.h
+}
+
+test "only rows near what is shown are built, also after scrolling" {
+    let t = open()
+    assert gallery.virtual_list.built(t.app.s.virtual_list).len() < 20
+    let (x, y) = handle(t, 3)
+    t.send(.Move { x, y })
+    t.send(.Wheel { x, y, dx: 0.0, dy: 2300.0 })
+    assert t.app.s.virtual_list.offset == 2300.0
+    assert gallery.virtual_list.built(t.app.s.virtual_list).len() < 20
+}
+
+test "a row is dropped far from where it was, though its place is no longer shown" {
+    let t = open()
+    let (x, y) = handle(t, 1)
+    t.hold([(x, y), (x, y + 60.0)])
+    t.send(.Wheel { x, y: y + 60.0, dx: 0.0, dy: 2300.0 })
+    assert t.app.s.virtual_list.drag.is_dragging()
+    assert gallery.virtual_list.marks(t.app.s.virtual_list).len() == 1
+    t.send(.Up { x, y: y + 60.0 })
+    let at: u64 = 0
+    for i in 0..200 { if t.app.s.virtual_list.items[i] == 1 { at = i } }
+    assert at > 40 && !t.app.s.virtual_list.drag.is_dragging()
+}
+
+test "the menu moves a row to the end and the list follows it, and back with the keyboard" {
+    let t = open()
+    t.drag([handle(t, 0)])
+    t.drag([t.middle(gallery.menu_item_id(3))])
+    assert t.app.s.virtual_list.items[199] == 0 && is_shown(t, 0)
+    t.send(.Key { key: .Up, mods: ui.Mods { opt: true } })
+    assert t.app.s.virtual_list.items[198] == 0 && is_shown(t, 0)
+}

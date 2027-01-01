@@ -192,3 +192,43 @@ pub fn initial<Msg>(mut v: ui.View<Msg>, name: str, back: ui.Color, size: f32) {
     v.text_box("letter", name[0..1], .Fill, .Hug, text)
     v.end(move box)
 }
+
+/// The menu of an item that can be moved within a list of `count`.
+pub fn order_items(at: u64, count: u64) -> Vec<MenuItem> {
+    let (first, last) = (at == 0, at + 1 == count)
+    [
+        MenuItem { label: "Move to top", disabled: first }, MenuItem { label: "Move up", disabled: first },
+        MenuItem { label: "Move down", disabled: last }, MenuItem { label: "Move to bottom", disabled: last },
+    ]
+}
+
+/// Where the item goes if that entry of `order_items` is picked.
+pub fn order_to(at: u64, count: u64, picked: u64) -> u64 {
+    let last = count - 1
+    if picked == 0 { 0 } else if picked == 1 { at.saturating_sub(1) } else if picked == 2 { std.num.min(at + 1, last) } else { last }
+}
+
+/// What a task shows at its right end.
+pub fn task_end<Msg>(mut v: ui.View<Msg>) {
+    v.row("end", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        tag(mut v, "count", "1", 8.0)
+        avatar(mut v, 24.0)
+        tag(mut v, "state", "Todo", 3.0)
+    }
+}
+
+/// A small preview with just a name.
+pub fn chip<Msg>(mut v: ui.View<Msg>, text: str) {
+    let style = v.style(ui.Style { bg: .Some(gallery.white()), radius: 3.0, pad: ui.Insets.xy(8.0, 4.0), shadow_blur: 8.0, shadow_dy: 3.0, shadow_alpha: 0.25 })
+    let ink = gallery.ink_style(mut v)
+    v.row("chip", ui.Box { w: .Hug, style }) { mut v => v.text("label", text, ink) }
+}
+
+/// Shows where a list is, in `track`, for a list as high as that. Call it before the group has children.
+pub fn scrollbar<Msg>(mut v: ui.View<Msg>, track: ui.Rect, offset: f32, total: f32) {
+    if total <= track.h + 1.0 { return }
+    let part = track.h / total
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect.new(track.x, track.y + offset * part, track.w, track.h * part), fill: ui.Color.from_rgb(0xC1C7D0, 1.0), radius: track.w / 2.0
+    })
+}

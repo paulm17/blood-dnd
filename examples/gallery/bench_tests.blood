@@ -30,7 +30,7 @@ priv fn row_of(s: gallery.State, page: gallery.Page) -> gallery.Row {
 }
 
 /// As `gallery.sync`, for a scene without a window.
-priv fn sync(mut s: gallery.State, scene: ui.Scene<gallery.Msg>) -> Option<gallery.Msg> {
+priv fn sync(mut s: gallery.State, mut scene: ui.Scene<gallery.Msg>) -> Option<gallery.Msg> {
     match s.page() {
         .List => {
             let zones = gallery.list.zones(s.list)
@@ -77,6 +77,12 @@ priv fn sync(mut s: gallery.State, scene: ui.Scene<gallery.Msg>) -> Option<galle
             let .Some(signal) = s.resizing.drag.sync(scene, zones) else { return .None }
             .Some(.Resizing { msg: .Drag { signal } })
         }
+        .VirtualList => {
+            let zones = gallery.virtual_list.zones(s.virtual_list)
+            let _ = gallery.virtual_list.settle(mut s.virtual_list, mut scene)
+            let .Some(signal) = s.virtual_list.drag.sync(scene, zones) else { return .None }
+            .Some(.VirtualList { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync(scene, zones) else { return .None }
@@ -94,7 +100,7 @@ pub fn Bench.turn(mut b: Bench) {
             let shell = ui.FakeShell {}
             let _ = b.w.step(b.app, mut shell, ui.OutlineText {})
         }
-        if sync(mut b.app.s, b.w) is .Some(msg) {
+        if sync(mut b.app.s, mut b.w) is .Some(msg) {
             let cmds = ui.Cmds.new<gallery.Msg>()
             gallery.on(mut b.app.s, move msg, mut cmds)
         }

@@ -407,11 +407,7 @@ fn scrolled(s: State, c: Column) -> Option<(f32, f32)> {
 priv fn bar(mut v: ui.View<Msg>, s: State, c: Column) {
     let .Some((offset, high)) = scrolled(s, c) else { return }
     let .Some(list) = s.drag.rect_of(list_id(c.id)) else { return }
-    if high <= list.h + 1.0 { return }
-    let size = list.h * list.h / high
-    let _ = v.paint_rect(ui.PaintRect {
-        at: ui.Rect.new(WIDTH - 9.0, HEIGHT - list.h + offset * list.h / high, 7.0, size), fill: ui.Color.from_rgb(0xC1C7D0, 1.0), radius: 3.5
-    })
+    gallery.scrollbar(mut v, ui.Rect.new(WIDTH - 9.0, HEIGHT - list.h, 7.0, list.h), offset, high)
 }
 
 pub fn layer(s: State, mut v: ui.View<Msg>) {

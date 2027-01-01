@@ -27,6 +27,7 @@ pub struct State {
     pub file: gallery.file.State = gallery.file.State {}
     pub drawing: gallery.drawing.State = gallery.drawing.State {}
     pub resizing: gallery.resizing.State = gallery.resizing.State {}
+    pub virtual_list: gallery.virtual_list.State = gallery.virtual_list.State {}
     pub grid: gallery.grid.State = gallery.grid.State {}
 }
 
@@ -44,6 +45,7 @@ pub enum Msg {
     File { msg: gallery.file.Msg }
     Drawing { msg: gallery.drawing.Msg }
     Resizing { msg: gallery.resizing.Msg }
+    VirtualList { msg: gallery.virtual_list.Msg }
     Grid { msg: gallery.grid.Msg }
 }
 
@@ -86,6 +88,7 @@ pub fn pick(mut s: State, row: Row) {
         .File => {}
         .Drawing => s.drawing = gallery.drawing.State {}
         .Resizing => s.resizing = gallery.resizing.State {}
+        .VirtualList => s.virtual_list = gallery.virtual_list.State {}
         .Grid => s.grid = gallery.grid.State {}
         .Missing => {}
     }
@@ -108,6 +111,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .File(inner) => cmds.scope({ move m => Msg.File { msg: move m } }) { mut c => gallery.file.on(mut s.file, inner, mut c) }
         .Drawing(inner) => cmds.scope({ move m => Msg.Drawing { msg: move m } }) { mut c => gallery.drawing.on(mut s.drawing, inner, mut c) }
         .Resizing(inner) => cmds.scope({ move m => Msg.Resizing { msg: move m } }) { mut c => gallery.resizing.on(mut s.resizing, inner, mut c) }
+        .VirtualList(inner) => cmds.scope({ move m => Msg.VirtualList { msg: move m } }) { mut c => gallery.virtual_list.on(mut s.virtual_list, inner, mut c) }
         .Grid(inner) => cmds.scope({ move m => Msg.Grid { msg: move m } }) { mut c => gallery.grid.on(mut s.grid, inner, mut c) }
     }
 }
@@ -147,6 +151,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             .File => v.scope("layer", { move m: gallery.file.Msg => Msg.File { msg: move m } }) { mut v => gallery.file.layer(s.file, mut v) }
             .Drawing => v.scope("layer", { move m: gallery.drawing.Msg => Msg.Drawing { msg: move m } }) { mut v => gallery.drawing.layer(s.drawing, mut v) }
             .Resizing => v.scope("layer", { move m: gallery.resizing.Msg => Msg.Resizing { msg: move m } }) { mut v => gallery.resizing.layer(s.resizing, mut v) }
+            .VirtualList => v.scope("layer", { move m: gallery.virtual_list.Msg => Msg.VirtualList { msg: move m } }) { mut v => gallery.virtual_list.layer(s.virtual_list, mut v) }
             .Grid => v.scope("layer", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.layer(s.grid, mut v) }
             .Missing => {}
         }
@@ -217,6 +222,7 @@ priv fn example(mut v: ui.View<Msg>, s: State) {
         .File => v.scope("scope", { move m: gallery.file.Msg => Msg.File { msg: move m } }) { mut v => gallery.file.draw(s.file, mut v) }
         .Drawing => v.scope("scope", { move m: gallery.drawing.Msg => Msg.Drawing { msg: move m } }) { mut v => gallery.drawing.draw(s.drawing, mut v) }
         .Resizing => v.scope("scope", { move m: gallery.resizing.Msg => Msg.Resizing { msg: move m } }) { mut v => gallery.resizing.draw(s.resizing, mut v) }
+        .VirtualList => v.scope("scope", { move m: gallery.virtual_list.Msg => Msg.VirtualList { msg: move m } }) { mut v => gallery.virtual_list.draw(s.virtual_list, mut v) }
         .Grid => v.scope("scope", { move m: gallery.grid.Msg => Msg.Grid { msg: move m } }) { mut v => gallery.grid.draw(s.grid, mut v) }
         .Missing => {}
     }
@@ -273,6 +279,13 @@ pub fn sync(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Option<Msg>
             let .Some(signal) = s.resizing.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
             .Some(.Resizing { msg: .Drag { signal } })
         }
+        .VirtualList => {
+            let zones = gallery.virtual_list.zones(s.virtual_list)
+            let signal = s.virtual_list.drag.sync_window(mut r, ui.app.MAIN, zones)
+            settle_list(mut s, mut r)
+            let .Some(signal) = signal else { return .None }
+            .Some(.VirtualList { msg: .Drag { signal } })
+        }
         .Grid => {
             let zones = gallery.grid.zones(s.grid)
             let .Some(signal) = s.grid.drag.sync_window(mut r, ui.app.MAIN, zones) else { return .None }
@@ -296,4 +309,12 @@ priv fn sync_file(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) -> Optio
     // There may be more to load.
     r.wake_now()
     .Some(.File { msg: .Added })
+}
+
+priv fn settle_list(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) {
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let .Some(slot) = r.take_slot(ix) else { return }
+    let again = gallery.virtual_list.settle(mut s.virtual_list, mut slot.session.scene)
+    r.restore_slot(ix, move slot)
+    if again { r.invalidate(ui.app.MAIN); r.wake_now() }
 }

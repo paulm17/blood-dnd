@@ -1,0 +1,197 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/virtual-list.tsx.
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. Rows that are still needed stay built when they are scrolled
+// away. Alt and an arrow key on a handle moves its item too.
+
+/// A long list that only builds the rows near what is shown.
+namespace gallery.virtual_list
+
+/// Items are dragged by id, which is a number below `COUNT`.
+pub struct State {
+    pub drag: dnd.ui.Controller<u64, Place> = dnd.ui.Controller.new<u64, Place>()
+    pub items: Vec<u64> = in_order()
+    pub menu: Option<gallery.Menu> = .None
+    /// The item that has just moved.
+    pub lit: Option<u64> = .None
+    /// How far the list is scrolled, as `settle` found it.
+    pub offset: f32 = 0.0
+    /// A row to scroll to.
+    pub reveal: Option<u64> = .None
+}
+
+@derive(Copy, Eq)
+pub struct Place {
+    /// `.None` is the list itself, which takes nothing but scrolls.
+    pub item: Option<u64> = .None
+    pub edge: Option<dnd.Edge> = .None
+}
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<u64> }
+    Menu { msg: gallery.MenuMsg }
+    Unlit
+}
+
+const COUNT: u64 = 200
+const OUTER: f32 = 46.0
+const INNER: f32 = 40.0
+const WIDTH: f32 = 400.0
+const VIEW: f32 = 400.0
+/// Rows that are built above and below the ones that are shown.
+const MORE: u64 = 4
+
+fn in_order() -> Vec<u64> { [i for i in 0..COUNT] }
+
+const LIST: ui.Id = gallery.EXAMPLE.child("virtual").child("rows")
+
+fn row_id(item: u64) -> ui.Id { LIST.index(item) }
+/// What things are dropped on.
+fn inner_id(item: u64) -> ui.Id { row_id(item).child("outer").child("inner") }
+priv fn name(item: u64) -> str { "Task: task:$item" }
+
+/// The rows to build, from the top. The dragged row has to stay, and so does one with an open menu or one
+/// that has just moved.
+fn built(s: State) -> Vec<u64> {
+    let first = (std.num.max(s.offset, 0.0) / OUTER).to_u64()
+    let end = ((std.num.max(s.offset, 0.0) + VIEW) / OUTER).to_u64() + 1
+    let open: Option<u64> = match s.menu { .Some(m) => .Some(m.of), .None => .None }
+    let held = s.drag.source()
+    let out: Vec<u64> = []
+    for i in 0..s.items.len() {
+        let item: Option<u64> = .Some(s.items[i])
+        if (i + MORE >= first && i < end + MORE) || item == held || item == open || item == s.lit { out.push(i) }
+    }
+    out
+}
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> {
+    let out: Vec<dnd.ui.Zone<Place>> = [dnd.ui.Zone { id: LIST, data: Place {}, clips: true }]
+    for i in built(s) {
+        let item = s.items[i]
+        out.push(dnd.ui.Zone { id: inner_id(item), data: Place { item: .Some(item) }, parent: .Some(LIST) })
+    }
+    out
+}
+
+/// Scrolls to the row that has to be shown, and learns where the list is. Returns whether to draw again.
+pub fn settle<M>(mut s: State, mut scene: ui.Scene<M>) -> bool {
+    if s.reveal is .Some(row) {
+        s.reveal = .None
+        let top = row.to_f32() * OUTER
+        let now = scene.scroll_of(LIST)
+        let to = if top < now { top } else if top + OUTER > now + VIEW { top + OUTER - VIEW } else { now }
+        if to != now && scene.eph.scroll_by(LIST, to - now, s.items.len().to_f32() * OUTER - VIEW, scene.now_ns) { scene.invalidate() }
+    }
+    let offset = scene.scroll_of(LIST)
+    if offset == s.offset { return false }
+    s.offset = offset
+    true
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Drag(signal) => on_drag(mut s, signal, mut cmds)
+        .Menu(what) => {
+            let .Some((item, picked)) = gallery.menu_on(mut s.menu, what, mut cmds, { msg => Msg.Menu { msg } }) else { return }
+            let .Some(at) = find(s, item) else { return }
+            move_item(mut s, at, gallery.order_to(at, s.items.len(), picked), mut cmds)
+        }
+        .Unlit => s.lit = .None
+    }
+}
+
+priv fn on_drag(mut s: State, signal: dnd.ui.Signal<u64>, mut cmds: ui.Cmds<Msg>) {
+    let .Some(from) = find(s, signal.source) else { return }
+    if s.drag.is_click(signal) {
+        s.menu = gallery.open_menu(mut cmds, gallery.order_items(from, s.items.len()), signal.source, signal.id, signal.rect)
+    }
+    if signal.step() is .Some(towards) {
+        if towards == .Top && from > 0 { move_item(mut s, from, from - 1, mut cmds) }
+        if towards == .Bottom && from + 1 < s.items.len() { move_item(mut s, from, from + 1, mut cmds) }
+        return
+    }
+    let events = s.drag.handle(signal) { zone, at, item =>
+        if zone.data.item.is_none() || zone.data.item == .Some(item) { .None } else {
+            .Some(dnd.Offer { data: Place { edge: dnd.closest_edge(zone.rect, at, [.Top, .Bottom]), ..zone.data }, sticky: true })
+        }
+    }
+    for e in events {
+        if e.kind != .Drop { continue }
+        let .Some(target) = e.current.innermost() else { continue }
+        let .Some(to) = find(s, target.data.item ?? COUNT) else { continue }
+        move_item(mut s, from, dnd.landing_index(from, to, target.data.edge), mut cmds)
+    }
+}
+
+priv fn find(s: State, item: u64) -> Option<u64> {
+    for i in 0..s.items.len() { if s.items[i] == item { return .Some(i) } }
+    .None
+}
+
+priv fn move_item(mut s: State, from: u64, to: u64, mut cmds: ui.Cmds<Msg>) {
+    if from == to { return }
+    dnd.reorder(mut s.items, from, to)
+    s.lit = .Some(s.items[to])
+    s.reveal = .Some(to)
+    cmds.after(gallery.flash_time(), .Unlit)
+    s.drag.announce("You've moved ${name(s.items[to])} from position ${from + 1} to position ${to + 1} of ${s.items.len()}.")
+}
+
+pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
+    let .Some(at) = s.drag.location() else { return [] }
+    let .Some(target) = at.innermost() else { return [] }
+    let .Some(edge) = target.data.edge else { return [] }
+    [dnd.ui.Mark { key: target.key, kind: .Line { edge, gap: OUTER - INNER } }]
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let frame = v.style(ui.Style { bg: .Some(gallery.white()), border: .Some(gallery.line()), border_w: 1.0, clip_children: true })
+    let total = s.items.len().to_f32() * OUTER
+    v.stack("virtual", ui.Box { w: .Fixed(WIDTH), h: .Fixed(VIEW), style: frame }) { mut v =>
+        gallery.scrollbar(mut v, ui.Rect.new(WIDTH - 10.0, 2.0, 7.0, VIEW - 4.0), s.offset, total)
+        let rows = built(s)
+        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+            let next: u64 = 0
+            for i in rows {
+                space(mut v, "above", i, i - next)
+                v.col_ix(s.items[i], ui.Box { h: .Fixed(OUTER) }) { mut v => row(mut v, s, s.items[i]) }
+                next = i + 1
+            }
+            space(mut v, "below", 0, s.items.len() - next)
+        }
+    }
+}
+
+/// Takes the place of rows that aren't built.
+priv fn space(mut v: ui.View<Msg>, key: str, at: u64, rows: u64) {
+    if rows == 0 { return }
+    v.col_at(key, at, ui.Box { h: .Fixed(rows.to_f32() * OUTER) }) { _v => }
+}
+
+priv fn row(mut v: ui.View<Msg>, s: State, item: u64) {
+    let back = gallery.flash(mut v, gallery.white(), s.lit == .Some(item))
+    let held = s.drag.source() == .Some(item)
+    let pad = v.style(ui.Style { pad: ui.Insets { left: 4.0, top: 3.0, right: 14.0, bottom: 3.0 } })
+    let style = v.style(ui.Style { bg: .Some(back), border: .Some(gallery.line()), border_w: 1.0, pad: ui.Insets.xy(4.0, 0.0) })
+    let faded = v.style(ui.Style { opacity: if held { 0.4 } else { 1.0 } })
+    let text = gallery.ink_style(mut v)
+    v.col("outer", ui.Box { h: .Fill, style: pad }) { mut v =>
+        v.row("inner", ui.Box { h: .Fill, style }) { mut v =>
+            v.row("parts", ui.Box { h: .Fill, gap: 8.0, align: .Center, style: faded }) { mut v =>
+                gallery.handle(mut v, "Reorder ${name(item)}")
+                dnd.ui.drag_handle(mut v, s.drag, item, inner_id(item)) { signal => .Drag { signal } }
+                v.text_box("label", name(item), .Fill, .Hug, text)
+                gallery.task_end(mut v)
+            }
+        }
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    let look = dnd.ui.Look { away: .Some(ui.Size { w: 16.0, h: 8.0 }), ..gallery.drop_look() }
+    dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v => if s.drag.source() is .Some(item) { gallery.chip(mut v, name(item)) } }
+    if s.menu is .Some(m) {
+        gallery.menu(mut v, m, gallery.order_items(find(s, m.of) ?? 0, s.items.len())) { msg => .Menu { msg } }
+    }
+}

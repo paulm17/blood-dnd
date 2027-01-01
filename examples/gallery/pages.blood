@@ -3,6 +3,7 @@ namespace gallery
 
 @derive(Copy, Eq)
 pub enum Page {
+    VirtualList
     Resizing
     Drawing
     File
@@ -38,6 +39,7 @@ pub fn groups() -> Vec<Group> {
             Entry { page: .Tree, title: "Tree", about: "Drag items before, after or into each other. A closed item opens if you stay on it, and the group you are in is outlined. Click an item to open or close it, and use its menu to move it." },
             Entry { page: .Legacy, title: "Tree (legacy)", about: "The older kind of tree. Drag left of the last item in a group to move out of the group. The item that it would be in lights up." },
             Entry { page: .File, title: "File", about: "Drop pictures from Finder, or choose them with the button." },
+            Entry { page: .VirtualList, title: "Virtual list", about: "200 rows, of which only those near what is shown are built. Drag one by its handle." },
             Entry { page: .Drawing, title: "Drawing", about: "Draw on the paper. The drag has nowhere to drop, and only its path matters." },
             Entry { page: .Resizing, title: "Resizing", about: "Drag the line to change the width of the sidebar. Alt and the left or right arrow does it too." },
             Entry { page: .Grid, title: "Grid", about: "Drop an item on another one to swap them. An item stays the target after you leave it." },
