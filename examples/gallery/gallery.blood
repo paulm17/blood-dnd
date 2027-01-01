@@ -1,6 +1,10 @@
 /// A tree of examples on the left, and the one that is chosen on the right.
 namespace gallery
 
+/// The size of the window.
+pub const WIDTH: f32 = 1100.0
+pub const HEIGHT: f32 = 760.0
+
 /// The node that examples are drawn in.
 pub const EXAMPLE: ui.Id = ui.Id.root().child("window").child("body").child("panel").child("example").child("scope")
 

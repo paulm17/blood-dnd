@@ -4,7 +4,7 @@
 drop, rebuilt in Blood. Pick one from the tree on the left, with the mouse or the arrow keys.
 
 ```sh
-blood run gallery.main
+blood run gallery_app.main
 ```
 
 Each example is a file here with its tests beside it, and names the files it comes from at its top. Some files serve

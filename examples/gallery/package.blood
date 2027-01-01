@@ -2,7 +2,6 @@
 Package {
     name: "gallery"
     version: "0.1.0"
-    entry: "gallery.main"
     deps: [
         Dep { name: "dnd" }
         Dep { name: "dnd.ui", allow_ffi: true }

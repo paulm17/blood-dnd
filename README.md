@@ -14,6 +14,7 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 - `examples/files`: two places to drop files
 - `examples/board`: cards that are dragged between two columns, which scroll
 - `examples/gallery`: [Atlassian's own examples](examples/gallery/README.md), in one window with a tree to pick from
+- `examples/gallery_app`: the window of the gallery
 - `examples/shots`: saves pictures of the gallery
 - `examples/sortable`: a list whose rows are dragged into order
 - `examples/tree`: a tree whose items are dragged into each other
@@ -24,7 +25,7 @@ Drag and drop for [Blood](https://github.com/anomalyco/blood) desktop apps, base
 ## Try it
 
 ```sh
-blood run gallery.main
+blood run gallery_app.main
 blood run dropzone.main
 blood run board.main
 blood run sortable.main
