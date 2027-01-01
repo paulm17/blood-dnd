@@ -1,0 +1,69 @@
+namespace gallery.table_tests
+
+priv fn open() -> gallery.bench_tests.Bench { gallery.bench_tests.Bench.open(.Table) }
+
+priv fn cell(row: u64, column: u64) -> ui.Id { gallery.table.row_id(row).child("cells").index(column) }
+priv fn row_handle(t: gallery.bench_tests.Bench, row: u64) -> (f32, f32) { t.middle(cell(row, t.app.s.table.columns[0]).child("handle")) }
+priv fn head_handle(t: gallery.bench_tests.Bench, column: u64) -> (f32, f32) {
+    t.middle(gallery.table.ROOT.child("front").child("head").index(column).child("cell").child("handle"))
+}
+
+test "a row moves by its handle, over the rows but not over the columns" {
+    let t = open()
+    t.hold([row_handle(t, 0), t.part(gallery.table.row_id(3), 0.3, 0.9)])
+    let marks = gallery.table.marks(t.app.s.table)
+    assert marks.len() == 1 && marks[0].key == dnd.ui.key_of(gallery.table.row_id(3))
+    let (x, y) = t.part(gallery.table.row_id(3), 0.3, 0.9)
+    t.send(.Up { x, y })
+    assert t.app.s.table.rows[0..4] == [1, 2, 3, 0]
+}
+
+test "a column moves by its handle, with the whole height of the others to drop on" {
+    let t = open()
+    let to = t.part(gallery.table.column_id(2), 0.8, 0.8)
+    t.hold([head_handle(t, 0), to])
+    let marks = gallery.table.marks(t.app.s.table)
+    assert marks.len() == 1 && marks[0].key == dnd.ui.key_of(gallery.table.column_id(2))
+    t.send(.Up { x: to.0, y: to.1 })
+    assert t.app.s.table.columns == [1, 2, 0]
+    // The handles of the rows are in another column now, and still work.
+    t.drag([row_handle(t, 1), t.part(gallery.table.row_id(0), 0.3, 0.1)])
+    assert t.app.s.table.rows[0..2] == [1, 0]
+}
+
+test "an edge makes one column wider and the next narrower, but neither too narrow" {
+    let t = open()
+    let (x, y) = t.middle(gallery.table.grip_id(0))
+    t.drag([(x, y), (x + 50.0, y + 90.0)])
+    assert t.app.s.table.widths == [290.0, 250.0, 240.0]
+    t.drag([(x + 50.0, y), (x + 300.0, y)])
+    assert t.app.s.table.widths == [340.0, 200.0, 240.0]
+    t.hold([(x + 100.0, y), (x, y)])
+    assert t.app.s.table.widths == [240.0, 300.0, 240.0]
+    t.send(.Key { key: .Escape })
+    assert t.app.s.table.widths == [340.0, 200.0, 240.0]
+}
+
+test "the menus and the keyboard move rows, columns and edges" {
+    let t = open()
+    t.drag([row_handle(t, 1)])
+    t.drag([t.middle(gallery.menu_item_id(0))])
+    assert t.app.s.table.rows[0..2] == [1, 0]
+    t.drag([head_handle(t, 1)])
+    t.drag([t.middle(gallery.menu_item_id(1))])
+    assert t.app.s.table.columns == [0, 2, 1]
+    let alt = ui.Mods { opt: true }
+    t.send(.Key { key: .Left, mods: alt })
+    assert t.app.s.table.columns == [0, 1, 2]
+    t.drag([t.middle(gallery.table.grip_id(1))])
+    t.send(.Key { key: .Left, mods: alt })
+    assert t.app.s.table.widths == [240.0, 290.0, 250.0]
+}
+
+test "the preview of a column starts at the first row in sight" {
+    let t = open()
+    let (x, y) = t.middle(gallery.table.row_id(4))
+    t.send(.Wheel { x, y, dx: 0.0, dy: gallery.table.ROW * 3.0 })
+    t.hold([head_handle(t, 2), t.middle(gallery.table.column_id(0))])
+    assert gallery.table.first_shown(t.app.s.table) == 3
+}

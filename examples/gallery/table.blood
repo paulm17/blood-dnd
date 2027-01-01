@@ -1,0 +1,360 @@
+// Derived from Pragmatic drag and drop, packages/documentation/examples/table.vr.ap.tsx and
+// packages/documentation/examples/pieces/table (data.ts, menu-button.tsx, row.tsx, table-header.tsx).
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. Alt and an arrow key moves rows and columns, and the edge of
+// a column, too. People have initials in place of pictures.
+
+/// A table whose rows and columns are put in order, and whose columns have edges to drag.
+namespace gallery.table
+
+@derive(Copy, Eq)
+pub enum Thing {
+    Row { id: u64 }
+    Column { id: u64 }
+    /// The edge on the right of the column at this index.
+    Edge { at: u64 }
+}
+
+/// A row or column to drop next to. The list of rows is neither.
+@derive(Copy, Eq)
+pub struct Place {
+    pub over: Option<Thing> = .None
+    pub edge: Option<dnd.Edge> = .None
+}
+
+pub struct State {
+    pub drag: dnd.ui.Controller<Thing, Place> = dnd.ui.Controller.new<Thing, Place>()
+    pub rows: Vec<u64> = first_rows()
+    /// Indices into `TITLES`, from left to right.
+    pub columns: Vec<u64> = [0, 1, 2]
+    /// Widths of the columns, by their indices into `TITLES`.
+    pub widths: [f32; 3] = [240.0, 300.0, 240.0]
+    /// What the widths were when an edge was picked up.
+    pub before: [f32; 3] = [0.0, 0.0, 0.0]
+    /// How far the rows were scrolled when a column was picked up, as they aren't measured after that.
+    pub top: f32 = 0.0
+    pub menu: Option<gallery.Menu> = .None
+    pub lit: Option<Thing> = .None
+}
+
+priv fn first_rows() -> Vec<u64> { [i for i in 0..20] }
+
+@derive(Copy)
+pub enum Msg {
+    Drag { signal: dnd.ui.Signal<Thing> }
+    Menu { msg: gallery.MenuMsg }
+    Unlit
+}
+
+const TITLES: [str; 3] = ["Status", "Description", "Assignee"]
+
+const STATUS: u64 = 0
+const DESCRIPTION: u64 = 1
+
+const MIN_WIDTH: f32 = 200.0
+const HEAD: f32 = 40.0
+const ROW: f32 = 36.0
+/// Cuts the last row in sight in half, to show that there are more.
+const HEIGHT: f32 = 456.0
+/// How wide the part of an edge is that can be dragged.
+const GRIP: f32 = 24.0
+
+const ROOT: ui.Id = gallery.EXAMPLE.child("table")
+const LIST: ui.Id = ROOT.child("front").child("rows")
+
+fn row_id(row: u64) -> ui.Id { LIST.index(row) }
+/// A node behind the rows, as high as the table.
+fn column_id(column: u64) -> ui.Id { ROOT.child("columns").index(column) }
+fn grip_id(at: u64) -> ui.Id { ROOT.child("grips").index(at) }
+
+/// The status of a row: an index that looks random.
+fn status(row: u64) -> u64 { std.num.min((std.f64.sin(3.0 + row.to_f64()).abs() * 3.0).to_u64(), 2) }
+
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> {
+    let source = s.drag.source()
+    let out: Vec<dnd.ui.Zone<Place>> = []
+    // Rows are on top of the columns, so they make way for a column.
+    let only_columns = match source { .Some(.Column(_)) => true, _ => false }
+    for id in s.columns { out.push(dnd.ui.Zone { id: column_id(id), data: Place { over: .Some(.Column { id }) } }) }
+    if only_columns { return out }
+    out.push(dnd.ui.Zone { id: LIST, data: Place {}, clips: true })
+    for id in s.rows { out.push(dnd.ui.Zone { id: row_id(id), data: Place { over: .Some(.Row { id }) }, parent: .Some(LIST) }) }
+    out
+}
+
+fn find(items: Vec<u64>, id: u64) -> Option<u64> {
+    for i in 0..items.len() { if items[i] == id { return .Some(i) } }
+    .None
+}
+
+/// A menu is for a row's id, or for a column's id after all of those.
+priv const COLUMNS_FROM: u64 = 1000
+
+fn menu_items(s: State, of: u64) -> Vec<gallery.MenuItem> {
+    if of >= COLUMNS_FROM {
+        let at = find(s.columns, of - COLUMNS_FROM) ?? 0
+        return [gallery.MenuItem { label: "Move left", disabled: at == 0 }, gallery.MenuItem { label: "Move right", disabled: at + 1 == s.columns.len() }]
+    }
+    let at = find(s.rows, of) ?? 0
+    [gallery.MenuItem { label: "Move up", disabled: at == 0 }, gallery.MenuItem { label: "Move down", disabled: at + 1 == s.rows.len() }]
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Drag(signal) => on_drag(mut s, signal, mut cmds)
+        .Menu(what) => {
+            let .Some((of, picked)) = gallery.menu_on(mut s.menu, what, mut cmds, { msg => Msg.Menu { msg } }) else { return }
+            let thing: Thing = if of >= COLUMNS_FROM { .Column { id: of - COLUMNS_FROM } } else { .Row { id: of } }
+            step(mut s, thing, picked == 1, mut cmds)
+        }
+        .Unlit => s.lit = .None
+    }
+}
+
+/// Moves a row or column by one place, if there is one.
+priv fn step(mut s: State, thing: Thing, onward: bool, mut cmds: ui.Cmds<Msg>) {
+    let (from, count) = match thing {
+        .Row(id) => (find(s.rows, id), s.rows.len())
+        .Column(id) => (find(s.columns, id), s.columns.len())
+        .Edge(_) => return
+    }
+    let .Some(from) = from else { return }
+    if onward && from + 1 < count { move_to(mut s, thing, from, from + 1, mut cmds) }
+    if !onward && from > 0 { move_to(mut s, thing, from, from - 1, mut cmds) }
+}
+
+priv fn on_drag(mut s: State, signal: dnd.ui.Signal<Thing>, mut cmds: ui.Cmds<Msg>) {
+    let thing = signal.source
+    if signal.step() is .Some(towards) {
+        let along = towards == .Top || towards == .Bottom
+        let onward = towards == .Bottom || towards == .Right
+        match thing {
+            .Row(_) => if along { step(mut s, thing, onward, mut cmds) }
+            .Column(_) => if !along { step(mut s, thing, onward, mut cmds) }
+            .Edge(at) => if !along {
+                s.before = s.widths
+                resize(mut s, at, if onward { 10.0 } else { -10.0 })
+            }
+        }
+        return
+    }
+    if s.drag.is_click(signal) {
+        let of: Option<u64> = match thing { .Row(id) => .Some(id), .Column(id) => .Some(COLUMNS_FROM + id), .Edge(_) => .None }
+        if of is .Some(of) {
+            let items = menu_items(s, of)
+            s.menu = gallery.open_menu(mut cmds, items, of, signal.id, signal.rect)
+        }
+    }
+    if signal.gesture == .Press && s.drag.rect_of(LIST) is .Some(list) && s.drag.rect_of(row_id(s.rows[0])) is .Some(first) { s.top = list.y - first.y }
+    let events = s.drag.handle(signal) { zone, at, thing => offer(zone, at, thing) }
+    for e in events {
+        if thing is .Edge(at) {
+            if e.kind == .Start { s.before = s.widths }
+            resize(mut s, at, if e.cancelled { 0.0 } else { e.current.input.x - e.initial.input.x })
+            continue
+        }
+        if e.kind != .Drop { continue }
+        let .Some(target) = e.current.innermost() else { continue }
+        let .Some((from, to)) = landing(s, thing, target.data) else { continue }
+        move_to(mut s, thing, from, to, mut cmds)
+    }
+}
+
+/// Only a row takes a row, and only a column takes a column. Nothing takes itself, or an edge.
+priv fn offer(zone: dnd.Zone<Place>, at: dnd.Input, thing: Thing) -> Option<dnd.Offer<Place>> {
+    let over = zone.data.over?
+    if over == thing { return .None }
+    let edge: Option<dnd.Edge> = match (thing, over) {
+        (.Row(_), .Row(_)) => dnd.closest_edge(zone.rect, at, [.Top, .Bottom])
+        (.Column(_), .Column(_)) => dnd.closest_edge(zone.rect, at, [.Left, .Right])
+        _ => .None
+    }
+    if edge.is_none() { return .None }
+    .Some(dnd.Offer { data: Place { edge, ..zone.data } })
+}
+
+/// The index of what is dragged, and the one where it would go.
+priv fn landing(s: State, thing: Thing, place: Place) -> Option<(u64, u64)> {
+    let over = place.over?
+    let (from, at) = match (thing, over) {
+        (.Row(a), .Row(b)) => (find(s.rows, a)?, find(s.rows, b)?)
+        (.Column(a), .Column(b)) => (find(s.columns, a)?, find(s.columns, b)?)
+        _ => return .None
+    }
+    .Some((from, dnd.landing_index(from, at, place.edge)))
+}
+
+priv fn move_to(mut s: State, thing: Thing, from: u64, to: u64, mut cmds: ui.Cmds<Msg>) {
+    if from == to { return }
+    match thing {
+        .Row(id) => {
+            dnd.reorder(mut s.rows, from, to)
+            s.drag.announce("You've moved row $id from position ${from + 1} to position ${to + 1} of ${s.rows.len()}.")
+        }
+        .Column(id) => {
+            dnd.reorder(mut s.columns, from, to)
+            s.drag.announce("You've moved the ${TITLES[id]} column from position ${from + 1} to position ${to + 1} of ${s.columns.len()}.")
+        }
+        .Edge(_) => return
+    }
+    s.lit = .Some(thing)
+    cmds.after(gallery.flash_time(), .Unlit)
+}
+
+/// Makes the column at `at` wider by `by` than it was before, and the next one narrower by as much.
+priv fn resize(mut s: State, at: u64, by: f32) {
+    let (left, right) = (s.columns[at], s.columns[at + 1])
+    let both = s.before[left] + s.before[right]
+    let wide = std.num.clamp(s.before[left] + by, MIN_WIDTH, both - MIN_WIDTH)
+    s.widths[left] = wide
+    s.widths[right] = both - wide
+}
+
+/// A line where the row or column would go.
+pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
+    let .Some(at) = s.drag.location() else { return [] }
+    let .Some(target) = at.innermost() else { return [] }
+    let .Some(edge) = target.data.edge else { return [] }
+    [dnd.ui.Mark { key: target.key, kind: .Line { edge, gap: 0.0 } }]
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let total = s.widths[0] + s.widths[1] + s.widths[2]
+    v.stack("table", ui.Box { w: .Fixed(total), h: .Fixed(HEIGHT) }) { mut v =>
+        v.row("columns", ui.Box { h: .Fill }) { mut v =>
+            for id in s.columns {
+                v.col_ix(id, ui.Box { w: .Fixed(s.widths[id]), h: .Fill }) { mut v =>
+                    let back = gallery.flash(mut v, gallery.white(), s.lit == .Some(Thing.Column { id }))
+                    let style = v.style(ui.Style { bg: .Some(back) })
+                    v.rect("back", ui.Box { h: .Fill, style })
+                }
+            }
+        }
+        v.col("front", ui.Box { h: .Fill }) { mut v =>
+            v.row("head", ui.Box { h: .Fixed(HEAD) }) { mut v =>
+                for id in s.columns { v.col_ix(id, ui.Box { w: .Fixed(s.widths[id]), h: .Fill }) { mut v => head(mut v, s, id) } }
+            }
+            let edge = v.style(ui.Style { bg: .Some(gallery.line()) })
+            v.rect("edge", ui.Box { h: .Fixed(2.0), style: edge })
+            v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+                for id in s.rows { v.col_ix(id, ui.Box {}) { mut v => row(mut v, s, id) } }
+            }
+        }
+        grips(mut v, s)
+    }
+}
+
+priv fn head(mut v: ui.View<Msg>, s: State, id: u64) {
+    let held = s.drag.source() == .Some(Thing.Column { id })
+    let left: f32 = if s.columns[0] == id { 40.0 } else { 8.0 }
+    let style = v.style(ui.Style { bg: if held { .Some(gallery.hover()) } else { .None }, pad: ui.Insets { left, top: 0.0, right: 12.0, bottom: 0.0 } })
+    let text = v.style(ui.Style { color: .Some(if held { ui.Color.from_rgb(0x8590A2, 1.0) } else { gallery.faint_ink() }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    v.row("cell", ui.Box { h: .Fill, align: .Center, style }) { mut v =>
+        v.text_box("title", TITLES[id], .Fill, .Hug, text)
+        gallery.handle(mut v, "Reorder ${TITLES[id]}")
+        dnd.ui.drag_handle(mut v, s.drag, Thing.Column { id }, column_id(id)) { signal => .Drag { signal } }
+    }
+}
+
+priv fn row(mut v: ui.View<Msg>, s: State, id: u64) {
+    // Without a color of its own, so that a column behind it can light up.
+    let none = ui.Color.with_alpha(gallery.white(), 0.0)
+    let back = gallery.flash(mut v, none, s.lit == .Some(Thing.Row { id }))
+    let style = v.style(ui.Style { bg: .Some(back), hover_bg: .Some(gallery.hover()) })
+    v.row("cells", ui.Box { h: .Fixed(ROW), style }) { mut v =>
+        for i in 0..s.columns.len() {
+            let column = s.columns[i]
+            let pad = v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), clip_children: true })
+            v.row_ix(column, ui.Box { w: .Fixed(s.widths[column]), h: .Fill, gap: 8.0, align: .Center, style: pad }) { mut v =>
+                if i == 0 {
+                    gallery.handle(mut v, "Reorder row $id")
+                    dnd.ui.drag_handle(mut v, s.drag, Thing.Row { id }, row_id(id)) { signal => .Drag { signal } }
+                }
+                field(mut v, id, column)
+            }
+        }
+    }
+}
+
+/// What a row has in a column.
+priv fn field(mut v: ui.View<Msg>, id: u64, column: u64) {
+    let text = gallery.ink_style(mut v)
+    if column == STATUS { lozenge(mut v, status(id)); return }
+    if column == DESCRIPTION { v.text("description", "Generated description [id:$id]", text); return }
+    let name = gallery.people.name(id + 1)
+    gallery.initial(mut v, name, gallery.people.color(id + 1), 24.0)
+    v.text("name", name, text)
+}
+
+priv fn lozenge(mut v: ui.View<Msg>, status: u64) {
+    let (word, back, ink): (str, u32, u32) = if status == 0 { ("TODO", 0xF3F0FF, 0x5E4DB2) } else if status == 1 { ("IN PROGRESS", 0xE9F2FF, 0x0055CC) } else { ("DONE", 0xDCFFF1, 0x216E4E) }
+    let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(back, 1.0)), radius: 3.0, pad: ui.Insets.xy(4.0, 1.0) })
+    let text = v.style(ui.Style { color: .Some(ui.Color.from_rgb(ink, 1.0)), font: ui.Font.sized(11.0, ui.FACE_MEDIUM) })
+    v.row("status", ui.Box { w: .Hug, style }) { mut v => v.text("word", word, text) }
+}
+
+/// The parts that the edges between the columns are dragged by, in front of everything. A line shows
+/// under the mouse and while an edge is dragged.
+priv fn grips(mut v: ui.View<Msg>, s: State) {
+    let held: Option<u64> = match s.drag.source() { .Some(.Edge(at)) => .Some(at), _ => .None }
+    // Other drags need what is under them.
+    if s.drag.is_dragging() && held.is_none() { return }
+    v.row("grips", ui.Box { h: .Fill }) { mut v =>
+        for at in 0..s.columns.len() - 1 {
+            let width = s.widths[s.columns[at]]
+            let space = v.open_row_ix(100 + at, ui.Box { w: .Fixed(width - if at == 0 { GRIP / 2.0 } else { GRIP }), h: .Fill })
+            v.end(move space)
+            let shown = held == .Some(at) || (held.is_none() && v.is_hovered(grip_id(at)))
+            let box = v.open_row_ix(at, ui.Box { w: .Fixed(GRIP), h: .Fill, justify: .Center })
+            let blue = v.style(ui.Style { bg: if shown { .Some(gallery.brand()) } else { .None } })
+            v.rect("line", ui.Box { w: .Fixed(2.0), h: .Fill, style: blue })
+            v.end(move box)
+            v.describe(ui.SELECTABLE, "Resize ${TITLES[s.columns[at]]}")
+            dnd.ui.draggable(mut v, s.drag, Thing.Edge { at }) { signal => .Drag { signal } }
+        }
+    }
+}
+
+pub fn layer(s: State, mut v: ui.View<Msg>) {
+    let look = dnd.ui.Look { ring: false, away: .Some(ui.Size { w: 20.0, h: 20.0 }), ..gallery.drop_look() }
+    dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v =>
+        match s.drag.source() {
+            .Some(.Row(id)) => row_preview(mut v, s, id)
+            .Some(.Column(id)) => column_preview(mut v, s, id)
+            _ => {}
+        }
+    }
+    if s.menu is .Some(m) { gallery.menu(mut v, m, menu_items(s, m.of)) { msg => .Menu { msg } } }
+}
+
+priv fn paper(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(gallery.white()), radius: 3.0, pad: ui.Insets.all(8.0), shadow_blur: 8.0, shadow_dy: 3.0, shadow_alpha: 0.25 })
+}
+
+priv fn row_preview(mut v: ui.View<Msg>, s: State, id: u64) {
+    let style = paper(mut v)
+    v.row("row", ui.Box { w: .Hug, gap: 8.0, align: .Center, style }) { mut v =>
+        for column in s.columns { v.row_ix(column, ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v => field(mut v, id, column) } }
+    }
+}
+
+/// How many rows are scrolled out at the top. The preview starts after them.
+fn first_shown(s: State) -> u64 {
+    std.num.min((std.num.max(s.top, 0.0) / ROW).to_u64(), s.rows.len())
+}
+
+/// The top of a column, with the rows that are in sight.
+priv fn column_preview(mut v: ui.View<Msg>, s: State, id: u64) {
+    let style = paper(mut v)
+    let title = v.style(ui.Style { color: .Some(gallery.ink()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+    let text = gallery.ink_style(mut v)
+    let first = first_shown(s)
+    let end = std.num.min(first + 10, s.rows.len())
+    v.col("column", ui.Box { w: .Fixed(236.0), gap: 4.0, style }) { mut v =>
+        v.text("title", TITLES[id], title)
+        let edge = v.style(ui.Style { bg: .Some(gallery.line()) })
+        v.rect("edge", ui.Box { h: .Fixed(2.0), style: edge })
+        for i in first..end { v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v => field(mut v, s.rows[i], id) } }
+        v.text("more", "+ more", text)
+    }
+}
