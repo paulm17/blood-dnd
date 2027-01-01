@@ -66,3 +66,14 @@ test "an unknown parent ends the search, and parents in a loop don't trap it" {
     let ring = keys([dnd.Zone { key: 1, data: 1, parent: .Some(2), rect: r }, dnd.Zone { key: 2, data: 2, parent: .Some(1), rect: r }], 5.0, 5.0)
     assert ring == [2, 1]
 }
+
+test "a zone is clipped by every clipping zone around it, but not by itself" {
+    let zones = board()
+    assert dnd.clip_of(zones, 4).is_none() && dnd.clip_of(zones, 99).is_none()
+    zones[3].clips = true
+    assert dnd.clip_of(zones, 4).is_none()
+    zones[1].clips = true
+    zones[0].clips = true
+    zones[0].rect.h = 30.0
+    assert dnd.clip_of(zones, 4) == .Some(dnd.Rect.new(0.0, 0.0, 90.0, 30.0))
+}

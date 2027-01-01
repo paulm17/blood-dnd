@@ -1,0 +1,56 @@
+namespace dnd.ui.layer_tests
+
+const LOOK: dnd.ui.Look = dnd.ui.Look { color: ui.Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 }, blocked: ui.Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }, ring: false }
+
+/// A list (1) from 100 to 200, holding an item (2) that is 100 wide and 40 high.
+priv fn list(y: f32) -> Vec<dnd.Zone<u64>> {
+    [
+        dnd.Zone { key: 1, data: 0, rect: dnd.Rect.new(0.0, 100.0, 100.0, 100.0), clips: true },
+        dnd.Zone { key: 2, data: 0, parent: .Some(1), rect: dnd.Rect.new(0.0, y, 100.0, 40.0) },
+    ]
+}
+
+priv fn line(edge: dnd.Edge, gap: f32 = 8.0) -> dnd.ui.Mark { dnd.ui.Mark { key: 2, kind: .Line { edge, gap } } }
+
+priv fn first(zones: [dnd.Zone<u64>], m: dnd.ui.Mark) -> Option<dnd.Rect> {
+    for p in dnd.ui.paints_of(zones, m, LOOK) { return .Some(dnd.ui.to_rect(p.at)) }
+    .None
+}
+
+test "a line lies in the middle of the gap outside its edge" {
+    assert first(list(120.0), line(.Top)) == .Some(dnd.Rect.new(0.0, 115.0, 100.0, 2.0))
+    assert first(list(120.0), line(.Bottom)) == .Some(dnd.Rect.new(0.0, 163.0, 100.0, 2.0))
+    let free = [dnd.Zone<u64> { key: 2, data: 0, rect: dnd.Rect.new(50.0, 0.0, 100.0, 40.0) }]
+    assert first(free, line(.Left)) == .Some(dnd.Rect.new(45.0, 0.0, 2.0, 40.0))
+    assert first(free, line(.Right)) == .Some(dnd.Rect.new(153.0, 0.0, 2.0, 40.0))
+}
+
+test "a line shows at the ends of a list, but not where the list has scrolled it away" {
+    assert first(list(100.0), line(.Top)).is_some() && first(list(160.0), line(.Bottom)).is_some()
+    assert first(list(80.0), line(.Top)).is_none() && first(list(80.0), line(.Bottom)).is_some()
+}
+
+test "a border goes around what is visible of its zone" {
+    let border = dnd.ui.Mark { key: 2, kind: .Border, indent: 30.0 }
+    assert first(list(120.0), border) == .Some(dnd.Rect.new(30.0, 120.0, 70.0, 40.0))
+    assert first(list(80.0), border) == .Some(dnd.Rect.new(30.0, 100.0, 70.0, 20.0))
+    assert first(list(300.0), border).is_none()
+    assert first(list(120.0), dnd.ui.Mark { key: 9, ..border }).is_none()
+}
+
+test "a ring starts the line, and a blocked mark has its own color" {
+    let paints = dnd.ui.paints_of(list(120.0), dnd.ui.Mark { blocked: true, ..line(.Top) }, dnd.ui.Look { ring: true, ..LOOK })
+    assert paints.len() == 2 && paints[0].fill == LOOK.blocked && paints[1].border_color == LOOK.blocked
+    assert dnd.ui.to_rect(paints[0].at) == dnd.Rect.new(4.0, 115.0, 96.0, 2.0)
+    assert dnd.ui.to_rect(paints[1].at) == dnd.Rect.new(-4.0, 112.0, 8.0, 8.0)
+}
+
+test "instructions become lines and borders" {
+    let before = dnd.Instruction { operation: .Before }
+    assert dnd.ui.Mark.from_instruction(2, before, 8.0) == line(.Top)
+    assert dnd.ui.Mark.from_instruction(2, dnd.Instruction { axis: .Horizontal, ..before }, 8.0) == line(.Left)
+    assert dnd.ui.Mark.from_instruction(2, dnd.Instruction { operation: .Combine, blocked: true }, 8.0) == dnd.ui.Mark { key: 2, kind: .Border, blocked: true }
+    let item = dnd.TreeItem { rect: dnd.Rect.new(0.0, 0.0, 9.0, 9.0), level: 2, indent: 10.0 }
+    assert dnd.ui.Mark.from_tree_move(2, item, .Child, false) == dnd.ui.Mark { key: 2, kind: .Border, indent: 20.0 }
+    assert dnd.ui.Mark.from_tree_move(2, item, .Reparent(1), false) == dnd.ui.Mark { indent: 10.0, ..line(.Bottom, 0.0) }
+}

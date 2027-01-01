@@ -8,9 +8,18 @@ pub struct Card {
     pub column: u64
 }
 
-/// Cards are dragged by id, and the data of a drop zone is its column's index.
+/// A place to drop a card: a column, or a card in it.
+@derive(Copy, Eq)
+pub struct Place {
+    pub column: u64
+    pub card: Option<u64> = .None
+    /// The side of the card.
+    pub edge: Option<dnd.Edge> = .None
+}
+
+/// Cards are dragged by id.
 pub struct State {
-    pub drag: dnd.ui.Controller<u64, u64> = dnd.ui.Controller.new<u64, u64>()
+    pub drag: dnd.ui.Controller<u64, Place> = dnd.ui.Controller.new<u64, Place>()
     /// In the order they are shown in their columns.
     pub cards: Vec<Card> = [Card { id: 1, column: 0 }, Card { id: 2, column: 0 }, Card { id: 3, column: 0 }, Card { id: 4, column: 1 }]
 }
@@ -20,17 +29,27 @@ pub enum Msg { Drag { signal: dnd.ui.Signal<u64> } }
 
 const COLUMNS: [str; 2] = ["To do", "Done"]
 
-priv const ROOT: ui.Id = ui.Id.root().child("board")
+priv const ROOT: ui.Id = ui.Id.root().child("window").child("board")
+
+/// Space between cards.
+priv const GAP: f32 = 8.0
 
 /// Where cards can be dropped.
-pub fn zones() -> Vec<dnd.ui.Zone<u64>> { [dnd.ui.Zone { id: ROOT.index(i), data: i } for i in 0..COLUMNS.len()] }
+pub fn zones(s: State) -> Vec<dnd.ui.Zone<Place>> {
+    let out = [dnd.ui.Zone<Place> { id: ROOT.index(i), data: Place { column: i } } for i in 0..COLUMNS.len()]
+    for c in s.cards {
+        let column = ROOT.index(c.column)
+        out.push(dnd.ui.Zone { id: column.index(c.id), data: Place { column: c.column, card: .Some(c.id) }, parent: .Some(column) })
+    }
+    out
+}
 
 pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     let Msg.Drag { signal } = move msg
-    // A card can't be dropped on the column it is already in.
-    let cards = s.cards.clone()
-    let events = s.drag.handle(signal) { zone, _at, card =>
-        if column_of(cards, card) == .Some(zone.data) { .None } else { .Some(dnd.Offer { data: zone.data }) }
+    let events = s.drag.handle(signal) { zone, at, card =>
+        // A card keeps its place when it is dropped on itself, so that has no edge.
+        let edge: Option<dnd.Edge> = if zone.data.card.is_none() || zone.data.card == .Some(card) { .None } else { dnd.closest_edge(zone.rect, at, [.Top, .Bottom]) }
+        .Some(dnd.Offer { data: Place { edge, ..zone.data } })
     }
     for e in events {
         if e.kind != .Drop { continue }
@@ -38,44 +57,58 @@ pub fn on(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
     }
 }
 
-priv fn column_of(cards: [Card], id: u64) -> Option<u64> {
-    for c in cards { if c.id == id { return .Some(c.column) } }
-    .None
+/// Puts a card next to another one, or at the end of a column.
+priv fn move_card(mut s: State, id: u64, to: Place) {
+    if to.card == .Some(id) { return }
+    s.cards.retain { c => c.id != id }
+    let at = s.cards.len()
+    for i in 0..s.cards.len() {
+        if to.card == .Some(s.cards[i].id) { at = if to.edge == .Some(.Bottom) { i + 1 } else { i } }
+    }
+    s.cards.push(Card { id, column: to.column })
+    dnd.reorder(mut s.cards, s.cards.len() - 1, at)
 }
 
-/// Puts the card at the end of the column.
-priv fn move_card(mut s: State, id: u64, column: u64) {
-    s.cards.retain { c => c.id != id }
-    s.cards.push(Card { id, column })
+/// Shows where the card would go.
+pub fn marks(s: State) -> Vec<dnd.ui.Mark> {
+    let .Some(at) = s.drag.location() else { return [] }
+    let .Some(target) = at.innermost() else { return [] }
+    if target.data.edge is .Some(edge) { return [dnd.ui.Mark { key: target.key, kind: .Line { edge, gap: GAP } }] }
+    if target.data.card.is_some() { [] } else { [dnd.ui.Mark { key: target.key, kind: .Border }] }
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = ui.Theme.light()
     let page = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets { left: 24.0, top: 48.0, right: 24.0, bottom: 24.0 } })
-    let over: Option<u64> = match s.drag.location() {
-        .Some(at) => match at.innermost() { .Some(target) => .Some(target.data), .None => .None }
-        .None => .None
-    }
-    v.row("board", ui.Box { h: .Fill, gap: 16.0, style: page }) { mut v =>
-        for i in 0..COLUMNS.len() { column(mut v, s, t, i, over == .Some(i)) }
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.row("board", ui.Box { h: .Fill, gap: 16.0, style: page }) { mut v =>
+            for i in 0..COLUMNS.len() { column(mut v, s, t, i) }
+        }
+        let look = dnd.ui.Look { color: t.accent, blocked: ui.Color { r: 0.7, g: 0.1, b: 0.1, a: 1.0 }, border_radius: 10.0 }
+        dnd.ui.layer(mut v, s.drag, marks(s), look) { mut v =>
+            if s.drag.source() is .Some(id) { card(mut v, "card", t, id, 0.9) }
+        }
     }
 }
 
-priv fn column(mut v: ui.View<Msg>, s: State, t: ui.Theme, index: u64, over: bool) {
-    let frame = v.style(ui.Style {
-        bg: .Some(t.surface), border: .Some(if over { t.accent } else { t.border }), border_w: 2.0, radius: 10.0, pad: ui.Insets.all(12.0)
-    })
+priv fn column(mut v: ui.View<Msg>, s: State, t: ui.Theme, index: u64) {
+    let frame = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(12.0) })
     let text = v.style(ui.Style { color: .Some(t.text) })
-    v.col_ix(index, ui.Box { h: .Fill, gap: 8.0, style: frame }) { mut v =>
+    v.col_ix(index, ui.Box { h: .Fill, gap: GAP, style: frame }) { mut v =>
         v.text("title", COLUMNS[index], text)
         for c in s.cards {
             if c.column != index { continue }
             let held = s.drag.source() == .Some(c.id)
-            let look = v.style(ui.Style {
-                bg: .Some(t.bg), border: .Some(t.border), border_w: 1.0, radius: 6.0, pad: ui.Insets.all(10.0), opacity: if held { 0.4 } else { 1.0 }
-            })
-            v.col_ix(c.id, ui.Box { style: look }) { mut v => v.text("name", "Card ${c.id}", text) }
+            let box = v.open_col_ix(c.id, ui.Box {})
+            card(mut v, "card", t, c.id, if held { 0.4 } else { 1.0 })
+            v.end(move box)
             dnd.ui.draggable(mut v, s.drag, c.id) { signal => .Drag { signal } }
         }
     }
+}
+
+priv fn card(mut v: ui.View<Msg>, key: str, t: ui.Theme, id: u64, opacity: f32) {
+    let look = v.style(ui.Style { bg: .Some(t.bg), border: .Some(t.border), border_w: 1.0, radius: 6.0, pad: ui.Insets.all(10.0), opacity })
+    let text = v.style(ui.Style { color: .Some(t.text) })
+    v.col(key, ui.Box { style: look }) { mut v => v.text("name", "Card $id", text) }
 }

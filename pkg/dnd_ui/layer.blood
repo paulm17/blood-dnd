@@ -1,0 +1,134 @@
+// Derived from Pragmatic drag and drop, packages/react-drop-indicator/src/internal (line.tsx, border.tsx).
+// Copyright 2024 Atlassian Pty Ltd. Licensed under the Apache License, Version 2.0.
+// Modified: translated from React to Blood. Marks are drawn in one layer over the window, from the
+// measured zones, and the layer also holds the preview of what is dragged.
+
+/// Draws what a drag looks like: a mark where the drop would go, and a preview under the pointer.
+namespace dnd.ui
+
+@derive(Copy, Eq)
+pub enum MarkKind {
+    /// Along an edge of the zone, for dropping next to it. `gap` is the space between zones, which
+    /// the line is drawn in the middle of.
+    Line { edge: dnd.Edge, gap: f32 }
+    /// Around the zone, for dropping in it.
+    Border
+}
+
+/// Shows where a drop would go.
+@derive(Copy, Eq)
+pub struct Mark {
+    /// Key of the zone.
+    pub key: u64
+    pub kind: MarkKind
+    /// How far the mark starts from the left, as for the level of a tree item.
+    pub indent: f32 = 0.0
+    /// Dropping wouldn't do anything.
+    pub blocked: bool = false
+}
+
+/// Shows an instruction for a list item. `gap` is the space between items.
+pub fn Mark.from_instruction(key: u64, i: dnd.Instruction, gap: f32) -> Mark {
+    let along = i.axis == .Vertical
+    let kind: MarkKind = match i.operation {
+        .Before => .Line { edge: if along { .Top } else { .Left }, gap }
+        .After => .Line { edge: if along { .Bottom } else { .Right }, gap }
+        .Combine => .Border
+    }
+    Mark { key, kind, blocked: i.blocked }
+}
+
+/// Shows what dropping on a tree item would do.
+pub fn Mark.from_tree_move(key: u64, item: dnd.TreeItem, what: dnd.TreeMove, blocked: bool) -> Mark {
+    let (kind, level): (MarkKind, u64) = match what {
+        .Above => (.Line { edge: .Top, gap: 0.0 }, item.level)
+        .Below => (.Line { edge: .Bottom, gap: 0.0 }, item.level)
+        .Child => (.Border, item.level)
+        .Reparent(to) => (.Line { edge: .Bottom, gap: 0.0 }, to)
+    }
+    Mark { key, kind, indent: level.to_f32() * item.indent, blocked }
+}
+
+@derive(Copy)
+pub struct Look {
+    pub color: ui.Color
+    pub blocked: ui.Color
+    /// Thickness of lines and borders, in points.
+    pub width: f32 = 2.0
+    /// A ring at the start of each line.
+    pub ring: bool = true
+    pub border_radius: f32 = 3.0
+}
+
+/// Draws the marks and the preview during a drag, and nothing otherwise.
+///
+/// Call it last in a `stack` that fills the window, as it is laid out in window coordinates.
+/// `preview` draws what is dragged (see `Controller.source`), in a column as wide as the original. The preview stops at the
+/// window's left and top edges.
+pub fn layer<Msg, S, T>(mut v: ui.View<Msg>, c: Controller<S, T>, marks: [Mark], look: Look, preview: (mut ui.View<Msg>) -> ()) {
+    let .Some(at) = c.preview_rect() else { return }
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let root = v.open_row("dnd.layer", ui.Box { w: .Fill, h: .Fill, style: over })
+    v.decorative()
+    for m in marks {
+        for p in paints_of(c.zones, m, look) { let _ = v.paint_rect(p) }
+    }
+    v.spacer("left", .Fixed(std.num.max(at.x, 0.0)), .Fill)
+    let column = v.open_col("column", ui.Box { w: .Fixed(at.w) })
+    v.spacer("above", .Fill, .Fixed(std.num.max(at.y, 0.0)))
+    let body = v.open_col("preview", ui.Box {})
+    preview(mut v)
+    v.end(move body)
+    v.end(move column)
+    v.end(move root)
+}
+
+/// The rects that make up a mark, or none if its zone is gone or scrolled out of sight.
+fn paints_of<T>(zones: [dnd.Zone<T>], m: Mark, look: Look) -> Vec<ui.PaintRect> {
+    let zone: Option<dnd.Rect> = .None
+    for z in zones { if z.key == m.key { zone = .Some(z.rect) } }
+    let .Some(r) = zone else { return [] }
+    let color = if m.blocked { look.blocked } else { look.color }
+    let clip = dnd.clip_of(zones, m.key)
+    let inset = dnd.Rect { x: r.x + m.indent, y: r.y, w: std.num.max(r.w - m.indent, 0.0), h: r.h }
+    match m.kind {
+        .Border => {
+            let shown = match clip { .Some(b) => inset.intersect(b), .None => inset }
+            if shown.w <= 0.0 || shown.h <= 0.0 { return [] }
+            [ui.PaintRect { at: to_ui(shown), fill: ui.Color.clear(), radius: look.border_radius, border_w: look.width, border_color: color }]
+        }
+        .Line { edge, gap } => {
+            let line = line_rect(inset, edge, gap, look.width)
+            // A line at the very end of a list is just outside it.
+            let shown = match clip { .Some(b) => line.intersect(b.grow(gap / 2.0 + look.width)), .None => line }
+            if shown.w < std.num.min(line.w, look.width) || shown.h < std.num.min(line.h, look.width) { return [] }
+            if !look.ring { return [ui.PaintRect { at: to_ui(shown), fill: color }] }
+            let size = look.width * 4.0
+            let out = (size - look.width) / 2.0
+            let (ring, rest) = if line.w >= line.h {
+                let x = line.x - size / 2.0
+                (dnd.Rect.new(x, line.y - out, size, size), dnd.Rect { x: x + size, w: std.num.max(shown.x + shown.w - x - size, 0.0), ..shown })
+            } else {
+                let y = line.y - size / 2.0
+                (dnd.Rect.new(line.x - out, y, size, size), dnd.Rect { y: y + size, h: std.num.max(shown.y + shown.h - y - size, 0.0), ..shown })
+            }
+            [
+                ui.PaintRect { at: to_ui(rest), fill: color },
+                ui.PaintRect { at: to_ui(ring), fill: ui.Color.clear(), radius: size / 2.0, border_w: look.width, border_color: color },
+            ]
+        }
+    }
+}
+
+/// A line along an edge, centred in the gap outside it.
+fn line_rect(r: dnd.Rect, edge: dnd.Edge, gap: f32, width: f32) -> dnd.Rect {
+    let out = (gap + width) / 2.0
+    match edge {
+        .Top => dnd.Rect.new(r.x, r.y - out, r.w, width)
+        .Bottom => dnd.Rect.new(r.x, r.y + r.h + out - width, r.w, width)
+        .Left => dnd.Rect.new(r.x - out, r.y, width, r.h)
+        .Right => dnd.Rect.new(r.x + r.w + out - width, r.y, width, r.h)
+    }
+}
+
+priv fn to_ui(r: dnd.Rect) -> ui.Rect { ui.Rect.new(r.x, r.y, r.w, r.h) }

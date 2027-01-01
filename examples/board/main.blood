@@ -10,7 +10,8 @@ pub fn main() -> u8 {
         let s = State {}
         while r.next(mut s, { _s, mut sh => sh.window(ui.app.MAIN, "Board", 480.0, 360.0) }, { _w, s, mut v => draw(s, mut v) }, on) {
             if !r.is_open(ui.app.MAIN) { return 2 }
-            if s.drag.sync_window(mut r, ui.app.MAIN, zones()) is .Some(signal) {
+            let places = zones(s)
+            if s.drag.sync_window(mut r, ui.app.MAIN, places) is .Some(signal) {
                 let _ = r.send(mut s, ui.app.MAIN, .Drag { signal }, on)
             }
         }

@@ -13,7 +13,8 @@ priv fn turn(mut w: ui.Scene<board.Msg>, mut a: App) {
         let shell = ui.FakeShell {}
         let _ = w.step(a, mut shell, ui.OutlineText {})
     }
-    if a.s.drag.sync(w, board.zones()) is .Some(signal) {
+    let places = board.zones(a.s)
+    if a.s.drag.sync(w, places) is .Some(signal) {
         let cmds = ui.Cmds.new<board.Msg>()
         board.on(mut a.s, .Drag { signal }, mut cmds)
     }
@@ -31,7 +32,7 @@ priv fn drag(mut w: ui.Scene<board.Msg>, mut a: App, from: (f32, f32), to: (f32,
 priv fn ids(a: App, column: u64) -> Vec<u64> { [c.id for c in a.s.cards if c.column == column] }
 
 priv fn middle(w: ui.Scene<board.Msg>, column: u64, card: u64) -> (f32, f32) {
-    let .Some(r) = w.rect_of(ui.Id.root().child("board").index(column).index(card)) else { return (0.0, 0.0) }
+    let .Some(r) = w.rect_of(ui.Id.root().child("window").child("board").index(column).index(card)) else { return (0.0, 0.0) }
     (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
@@ -45,11 +46,47 @@ test "a card goes to the column it is dropped on, and back again" {
     assert ids(a, 0) == [1, 3, 4] && ids(a, 1) == [2]
 }
 
-test "nothing changes when a card is dropped on its own column, or outside the columns" {
+/// A point near the top or bottom of a card.
+priv fn side(w: ui.Scene<board.Msg>, column: u64, card: u64, bottom: bool) -> (f32, f32) {
+    let (x, y) = middle(w, column, card)
+    (x, if bottom { y + 10.0 } else { y - 10.0 })
+}
+
+test "a card goes above or below the one it is dropped on, in either column" {
     let a = App {}
     let w = ui.Scene.open<board.Msg>(256, 480.0, 360.0)
     turn(mut w, mut a)
-    drag(mut w, mut a, middle(w, 0, 2), (120.0, 300.0))
+    drag(mut w, mut a, middle(w, 0, 1), side(w, 0, 3, false))
+    assert ids(a, 0) == [2, 1, 3]
+    drag(mut w, mut a, middle(w, 0, 3), side(w, 0, 2, true))
+    assert ids(a, 0) == [2, 3, 1]
+    drag(mut w, mut a, middle(w, 0, 3), side(w, 1, 4, false))
+    assert ids(a, 0) == [2, 1] && ids(a, 1) == [3, 4]
+}
+
+test "during a drag the place is marked and a preview follows the pointer" {
+    let a = App {}
+    let w = ui.Scene.open<board.Msg>(256, 480.0, 360.0)
+    turn(mut w, mut a)
+    let preview = ui.Id.root().child("window").child("dnd.layer").child("column").child("preview")
+    assert board.marks(a.s).is_empty() && w.rect_of(preview).is_none()
+    let (from, to) = (middle(w, 0, 1), side(w, 1, 4, true))
+    let steps: [ui.Input; 3] = [.Move { x: from.0, y: from.1 }, .Down { x: from.0, y: from.1 }, .Move { x: to.0, y: to.1 }]
+    for i in 0..3 { w.input(mut a, steps[i].clone()); turn(mut w, mut a) }
+    assert board.marks(a.s).len() == 1 && board.marks(a.s)[0].kind == .Line { edge: .Bottom, gap: 8.0 }
+    let .Some(r) = w.rect_of(preview) else { assert false; return }
+    // It was picked up in the middle, so that is where the pointer stays.
+    assert (r.x + r.w / 2.0 - to.0).abs() < 1.0 && (r.y + r.h / 2.0 - to.1).abs() < 1.0
+    w.input(mut a, .Up { x: to.0, y: to.1 })
+    turn(mut w, mut a)
+    assert board.marks(a.s).is_empty() && w.rect_of(preview).is_none() && ids(a, 1) == [4, 1]
+}
+
+test "nothing changes when a card is dropped on itself, or outside the columns" {
+    let a = App {}
+    let w = ui.Scene.open<board.Msg>(256, 480.0, 360.0)
+    turn(mut w, mut a)
+    drag(mut w, mut a, side(w, 0, 2, false), side(w, 0, 2, true))
     drag(mut w, mut a, middle(w, 0, 2), (240.0, 10.0))
     assert ids(a, 0) == [1, 2, 3] && ids(a, 1) == [4]
 }

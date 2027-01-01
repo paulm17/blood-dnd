@@ -5,3 +5,11 @@ test "a rect holds its left and top edges but not its right and bottom ones" {
     assert r.contains(10.0, 20.0) && r.contains(39.9, 59.9)
     assert !r.contains(40.0, 30.0) && !r.contains(20.0, 60.0) && !r.contains(9.9, 30.0)
 }
+
+test "rects that meet share a part, and those that don't share nothing" {
+    let r = dnd.Rect.new(0.0, 0.0, 10.0, 10.0)
+    assert r.intersect(dnd.Rect.new(5.0, 6.0, 10.0, 10.0)) == dnd.Rect.new(5.0, 6.0, 5.0, 4.0)
+    let none = r.intersect(dnd.Rect.new(20.0, 2.0, 5.0, 5.0))
+    assert none.w == 0.0
+    assert r.grow(2.0) == dnd.Rect.new(-2.0, -2.0, 14.0, 14.0)
+}

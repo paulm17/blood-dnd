@@ -13,3 +13,17 @@ pub fn Rect.new(x: f32, y: f32, w: f32, h: f32) -> Rect { Rect { x, y, w, h } }
 
 /// The left and top edges are inside; the right and bottom edges are not, so neighbours never both match.
 pub fn Rect.contains(r: Rect, x: f32, y: f32) -> bool { x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h }
+
+/// The part that is in both, which has no size if they don't meet.
+pub fn Rect.intersect(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (std.num.max(a.x, b.x), std.num.max(a.y, b.y))
+    Rect {
+        x
+        y
+        w: std.num.max(std.num.min(a.x + a.w, b.x + b.w) - x, 0.0)
+        h: std.num.max(std.num.min(a.y + a.h, b.y + b.h) - y, 0.0)
+    }
+}
+
+/// Moves every edge outwards.
+pub fn Rect.grow(r: Rect, by: f32) -> Rect { Rect { x: r.x - by, y: r.y - by, w: r.w + by * 2.0, h: r.h + by * 2.0 } }

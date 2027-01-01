@@ -85,3 +85,18 @@ pub fn next_targets<S, T: std.Clone>(
     kept.reverse()
     kept
 }
+
+/// What the zones around `key` leave visible of its surroundings, or `.None` if none of them clip.
+pub fn clip_of<T>(zones: [Zone<T>], key: u64) -> Option<Rect> {
+    let out: Option<Rect> = .None
+    let .Some(start) = find(zones, key) else { return .None }
+    let at = find_parent(zones, start)
+    for _ in 0..zones.len() {
+        let .Some(ix) = at else { break }
+        if zones[ix].clips {
+            out = .Some(match out { .Some(r) => r.intersect(zones[ix].rect), .None => zones[ix].rect })
+        }
+        at = find_parent(zones, ix)
+    }
+    out
+}

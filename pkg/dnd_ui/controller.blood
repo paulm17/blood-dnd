@@ -25,6 +25,8 @@ pub struct Signal<S> {
     pub source: S
     /// In window coordinates.
     pub input: dnd.Input
+    /// Where the node is.
+    pub rect: dnd.Rect = dnd.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 }
 
 /// A node that things can be dropped on.
@@ -44,6 +46,7 @@ priv struct Press<S> {
     id: ui.Id
     source: S
     input: dnd.Input
+    rect: dnd.Rect
 }
 
 pub struct Controller<S, T> {
@@ -64,6 +67,13 @@ pub fn Controller.source<S: std.Clone, T>(c: Controller<S, T>) -> Option<S> { c.
 
 /// Where the drag is, and its targets.
 pub fn Controller.location<S, T: std.Clone>(c: Controller<S, T>) -> Option<dnd.Location<T>> { c.drag.location() }
+
+/// Where a preview of the dragged node goes, so that the pointer stays at the spot where it was picked up.
+pub fn Controller.preview_rect<S, T>(c: Controller<S, T>) -> Option<dnd.Rect> {
+    if !c.is_dragging() { return .None }
+    let .Some(p) = c.press else { return .None }
+    .Some(dnd.Rect { x: p.rect.x + c.last.x - p.input.x, y: p.rect.y + c.last.y - p.input.y, ..p.rect })
+}
 
 /// The key that `dnd` events use for a node.
 pub fn key_of(id: ui.Id) -> u64 { id.bits }
@@ -86,7 +96,7 @@ pub fn draggable<Msg, S: std.Clone, T>(mut v: ui.View<Msg>, c: Controller<S, T>,
         let .Some(gesture) = gesture else { return .Pass }
         // A key press has no position, and a cancel keeps the last one.
         let input = dnd.Input { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y, mods: dnd.ui.to_mods(ev.mods) }
-        .Send(send(Signal { gesture, id, source: source.clone(), input }))
+        .Send(send(Signal { gesture, id, source: source.clone(), input, rect: dnd.ui.to_rect(ev.rect) }))
     }
 }
 
@@ -97,7 +107,7 @@ pub fn Controller.handle<S: std.Clone + std.Storable, T: std.Clone + std.Storabl
 ) -> Vec<dnd.Event<S, T>> {
     if signal.gesture == .Press {
         let out = c.drag.cancel()
-        c.press = .Some(Press { id: signal.id, source: signal.source.clone(), input: signal.input })
+        c.press = .Some(Press { id: signal.id, source: signal.source.clone(), input: signal.input, rect: signal.rect })
         c.last = signal.input
         return out
     }
@@ -151,7 +161,7 @@ pub fn Controller.sync<Msg, S: std.Clone + std.Storable, T: std.Clone + std.Stor
     let .Some(press) = c.press.clone() else { return .None }
     let gone = scene.rect_of(press.id).is_none()
     if !gone && !(moved && c.drag.is_active()) { return .None }
-    .Some(Signal { gesture: if gone { .Cancel } else { .Move }, id: press.id, source: press.source.clone(), input: c.last })
+    .Some(Signal { gesture: if gone { .Cancel } else { .Move }, id: press.id, source: press.source.clone(), input: c.last, rect: press.rect })
 }
 
 priv fn is_same_places<T>(a: [dnd.Zone<T>], b: [dnd.Zone<T>]) -> bool {
